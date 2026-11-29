@@ -15,7 +15,9 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   detection off, so a rename or copy is the old path's removal and the new path's
   addition, each classified and staged on its own. The `git reset -q` and `tdd advance
   --retry` workaround is no longer needed. `advance`'s `result.staged`, and the files the
-  ledger records for the commit, name both paths of a rename.
+  ledger records for the commit, name both paths of a rename. A path with a space or a
+  non-ASCII character is no longer C-quoted. It used to be taken for a path outside every
+  project, flagged `undeclared_file_touched` and left out of the commit.
 
 ## [0.19.0] - 2026-11-08
 

@@ -870,6 +870,7 @@ The CLI stages; it never delegates staging to the agent, and it never runs `git 
   - **REFACTOR commit** — as GREEN; skipped without error if nothing changed.
   A rename or copy is two paths here, the old path's removal and the new path's addition,
   each classified on its own: the tool reads `git status` with rename detection off (#258).
+  Paths are read NUL-separated (`-z`), so none is C-quoted.
 - **R9.14** If the RED commit's staged set would contain a file that is neither a test nor a
   declared stub, that is the "implementation written during RED" violation. It is detected here,
   exactly, in both languages, with no source parsing.
