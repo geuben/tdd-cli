@@ -507,7 +507,11 @@ def cmd_doctor(args) -> Envelope:
     except config_mod.ConfigError as exc:
         check("tdd.toml valid", False, str(exc))
         listed = checks if args.all else [c for c in checks if not c["ok"]]
-        return Envelope(ok=False, error="configuration invalid", result={"checks": listed})
+        return Envelope(
+            ok=False,
+            error="configuration invalid",
+            result={"checks": listed, "checks_run": len(checks)},
+        )
 
     ledger = open_ledger(repo)
     remote = isinstance(ledger, RemoteLedger)
@@ -704,7 +708,13 @@ def cmd_doctor(args) -> Envelope:
     listed = checks if args.all else [c for c in checks if not c["ok"]]
     return Envelope(
         ok=ok,
-        result={"checks": listed, "projects": projects, "healthy": ok, "mode": mode},
+        result={
+            "checks": listed,
+            "checks_run": len(checks),
+            "projects": projects,
+            "healthy": ok,
+            "mode": mode,
+        },
         next_action=NextAction(
             Verb.CONFIRM_CYCLE_APPLICABLE if ok else Verb.RESOLVE_BLOCKER,
             "Environment is ready." if ok else "Resolve the failing checks above.",
