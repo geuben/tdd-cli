@@ -6,8 +6,28 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **`tdd doctor` lists only the failing checks by default** (#253). `result.checks` now
+  holds only checks with `ok: false`, each with its `detail` and `project`. On a healthy
+  repo it is `[]`. A new `result.checks_run` counts every check doctor ran.
+  `healthy`, `mode`, `projects`, `ok`, the exit code and `next_action` are unchanged.
+  `tdd doctor --all` lists every check, as before. That includes the notices that always
+  pass (`executor identity`, `VIRTUAL_ENV`, `ledger isolation`, `driving skill
+  version`), so anything that reads a passing check needs `--all`. `command_timing`
+  stays off unless `TDD_TIMING=1`, with or without `--all`. In split mode, upgrade the
+  runner's install with or before the agent's: an older runner rejects `--all`.
+
 ### Fixed
 
+- **xctest suite runs are timed** (#265). The xctest adapter recorded every suite run as
+  0 ms, so `tdd metrics` left xctest time out of `time.suite_s`, `suite_share`,
+  `by_phase`, `by_project` and each cycle's `suite_s`, and `tdd doctor`'s timeout check
+  never saw an xctest run. It now records each run's time, a failed build's included.
+  No adapter counts time spent waiting for a `lease` as suite time, so an xctest
+  project's recorded duration compares with its `timeout`. The gradle and cargo adapters
+  used to count it, so a run that waited for a named lease reports less suite time than
+  before.
 - **A `git mv` reaches staging and classification as its two paths** (#258). A staged
   rename used to reach tdd as one path, `old -> new`. Inside a project root a phase commit
   handed it to `git add` and the `advance` failed; outside every root it was flagged

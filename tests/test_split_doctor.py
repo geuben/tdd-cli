@@ -22,7 +22,7 @@ def _check(out: dict, name: str) -> dict:
 
 
 def test_single_mode_doctor_says_the_agent_can_reach_the_ledger(repo):
-    out = run_cli(repo, "doctor")
+    out = run_cli(repo, "doctor", "--all")
 
     isolation = _check(out, "ledger isolation")
     probed = any(c["check"] == "runs as the agent" for c in out["result"]["checks"])
@@ -39,7 +39,7 @@ def test_a_split_runner_that_can_act_reports_its_checks_once_and_in_order(
     monkeypatch.delenv("VIRTUAL_ENV", raising=False)
     agent_context(monkeypatch, umask=0o022)
 
-    out = run_cli(repo, "--agent-context-stdin", "doctor")
+    out = run_cli(repo, "--agent-context-stdin", "doctor", "--all")
 
     names = [c["check"] for c in out["result"]["checks"] if "project" not in c]
     asked = sum(line.endswith(" id -u") for line in split_runner.shim.lines())
@@ -90,10 +90,10 @@ def _probe(
     second doctor's whole answer, and whether the runner wrapped its commands to apply
     a umask."""
     agent_context(monkeypatch, umask=umask)
-    allowed = _check(run_cli(repo, "--agent-context-stdin", "doctor"), name)
+    allowed = _check(run_cli(repo, "--agent-context-stdin", "doctor", "--all"), name)
     wrapped = any(" -c umask " in line for line in split_runner.shim.lines())
     agent_context(monkeypatch, umask=umask, **refuse(split_runner, tmp_path))
-    refused = run_cli(repo, "--agent-context-stdin", "doctor")
+    refused = run_cli(repo, "--agent-context-stdin", "doctor", "--all")
     return [allowed["ok"], _check(refused, name)["ok"]], refused, wrapped
 
 
@@ -159,7 +159,7 @@ def test_split_doctor_install_check_follows_what_the_agent_can_write(
 
 
 def test_socket_mode_doctor_names_the_source_it_reaches(repo, split_guest):
-    reachable = _check(run_cli(repo, "doctor"), "ledger reachable")
+    reachable = _check(run_cli(repo, "doctor", "--all"), "ledger reachable")
 
     # `source vm-1`, not just `vm-1`: the socket's own file name already says that.
     assert (reachable["ok"], "source vm-1" in reachable["detail"]) == (True, True)
@@ -174,7 +174,7 @@ def test_a_split_runner_notes_the_agents_virtual_env_not_its_own(
     monkeypatch.delenv("VIRTUAL_ENV", raising=False)
     agent_context(monkeypatch, umask=0o022, VIRTUAL_ENV=str(outside))
 
-    out = run_cli(repo, "--agent-context-stdin", "doctor")
+    out = run_cli(repo, "--agent-context-stdin", "doctor", "--all")
 
     assert _check(out, "VIRTUAL_ENV")["detail"].startswith(
         f"VIRTUAL_ENV={outside} is outside every project root"
@@ -195,3 +195,13 @@ def test_split_doctor_says_a_failed_collection_ran_through_the_runner_as_the_age
     detail = _check(run_cli(repo, "doctor"), "collectable")["detail"]
 
     assert f"ran through the split-mode runner, as {current_user()}" in detail, detail
+
+
+def test_a_runner_that_cannot_act_counts_the_one_check_it_ran(
+    repo, split_runner, monkeypatch, tmp_path
+):
+    """A refused hop stops doctor before anything else is probed: one check ran."""
+    agent_context(monkeypatch, umask=0o022, **_refuse_sudo(split_runner, tmp_path))
+    result = run_cli(repo, "--agent-context-stdin", "doctor")["result"]
+    said = ([c["check"] for c in result["checks"]], result.get("checks_run"))
+    assert said == (["runs as the agent"], 1)

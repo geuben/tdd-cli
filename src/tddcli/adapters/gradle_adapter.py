@@ -61,7 +61,6 @@ from __future__ import annotations
 
 import re
 import shlex
-import time
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -320,10 +319,9 @@ class GradleAdapter(Adapter):
             native = self.strip(target)
             cmd = f"{cmd} --tests {shlex.quote(self._gradle_filter(native))}"
 
-        started = time.monotonic()
         self._clear_results()
         code, out, err = self._run_suite(cmd, env)
-        verdict.duration_ms = int((time.monotonic() - started) * 1000)
+        verdict.duration_ms = self.last_suite_ms
         combined = out + "\n" + err
 
         passed, failed, failures = self._parse_results()

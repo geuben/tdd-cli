@@ -118,7 +118,7 @@ def test_doctor_reports_executor_identity(repo, tmp_path, monkeypatch):
     monkeypatch.delenv("TDD_EXECUTOR_MODEL", raising=False)
     monkeypatch.setattr(identity, "TRANSCRIPT_ROOT", tmp_path / "empty-transcripts")
 
-    out = run_cli(repo, "doctor")
+    out = run_cli(repo, "doctor", "--all")
     assert out["result"]["healthy"] is True
 
     check = next(

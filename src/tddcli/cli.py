@@ -480,6 +480,13 @@ def _split_checks(
     )
 
 
+def _doctor_listing(checks: list[dict], every: bool) -> dict:
+    """What doctor prints of its checks (#253): only the failing ones unless `--all`,
+    and how many ran either way."""
+    listed = checks if every else [c for c in checks if not c["ok"]]
+    return {"checks": listed, "checks_run": len(checks)}
+
+
 def cmd_doctor(args) -> Envelope:
     checks, check = _doctor_checklist()
     split = runner_mod.load()
@@ -489,7 +496,13 @@ def cmd_doctor(args) -> Envelope:
         return Envelope(
             ok=False,
             error="the runner cannot act as the agent",
-            result={"checks": checks, "projects": {}, "healthy": False, "mode": "split"},
+            result={
+                "checks": checks,
+                "checks_run": len(checks),
+                "projects": {},
+                "healthy": False,
+                "mode": "split",
+            },
             next_action=NextAction(Verb.RESOLVE_BLOCKER, "Resolve the failing checks above."),
         )
     worktree, repo = _locate()
@@ -500,7 +513,9 @@ def cmd_doctor(args) -> Envelope:
         check("tdd.toml valid", True, f"{len(cfg.projects)} projects")
     except config_mod.ConfigError as exc:
         check("tdd.toml valid", False, str(exc))
-        return Envelope(ok=False, error="configuration invalid", result={"checks": checks})
+        return Envelope(
+            ok=False, error="configuration invalid", result=_doctor_listing(checks, args.all)
+        )
 
     ledger = open_ledger(repo)
     remote = isinstance(ledger, RemoteLedger)
@@ -696,7 +711,12 @@ def cmd_doctor(args) -> Envelope:
     ok = all(c["ok"] for c in checks)
     return Envelope(
         ok=ok,
-        result={"checks": checks, "projects": projects, "healthy": ok, "mode": mode},
+        result={
+            **_doctor_listing(checks, args.all),
+            "projects": projects,
+            "healthy": ok,
+            "mode": mode,
+        },
         next_action=NextAction(
             Verb.CONFIRM_CYCLE_APPLICABLE if ok else Verb.RESOLVE_BLOCKER,
             "Environment is ready." if ok else "Resolve the failing checks above.",
@@ -2118,6 +2138,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_init)
 
     s = sub.add_parser("doctor", help="environment preflight")
+    s.add_argument("--all", action="store_true", help="also list the checks that passed")
     s.set_defaults(fn=cmd_doctor)
 
     plan = sub.add_parser("plan", help="plan contracts").add_subparsers(

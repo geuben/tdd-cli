@@ -298,11 +298,11 @@ def test_doctor_ignores_nested_checkouts(repo):
     (nested / ".tdd-state.json").write_text("{}")
     (repo / ".claude" / "worktrees" / "other" / ".git").write_text("gitdir: elsewhere\n")
 
-    out = run_cli(repo, "doctor")
+    out = run_cli(repo, "doctor", "--all")
     legacy = next(c for c in out["result"]["checks"] if c["check"] == "no legacy state artifacts")
     assert legacy["ok"] is True, legacy
 
     (repo / "backend" / ".tdd-state.json").write_text("{}")
-    out = run_cli(repo, "doctor")
+    out = run_cli(repo, "doctor", "--all")
     legacy = next(c for c in out["result"]["checks"] if c["check"] == "no legacy state artifacts")
     assert legacy["ok"] is False

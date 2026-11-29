@@ -145,6 +145,7 @@ class Adapter:
         self.project = project
         self.worktree = worktree
         self.root = worktree / project.root
+        self.last_suite_ms = 0
 
     def qualify(self, raw_id: str) -> str:
         """Namespace a runner-native id with its project (R9.12)."""
@@ -188,13 +189,18 @@ class Adapter:
         effective_timeout = timeout or self.project.timeout or 1800
 
         def _run(workers: int) -> tuple[int, str, str]:
-            return run_command(
+            # Timed inside the leases on purpose: a lease wait is not suite time, and
+            # the duration must compare with `timeout`, which bounds only the command.
+            started = time.monotonic()
+            result = run_command(
                 command.replace("{workers}", str(workers)),
                 self.root,
                 timeout=effective_timeout,
                 extra_env={"TDD_WORKERS": str(workers), **(extra_env or {})},
                 label="suite",
             )
+            self.last_suite_ms = int((time.monotonic() - started) * 1000)
+            return result
 
         lease_name = getattr(self.project, "lease", None)
         if lease_name:
