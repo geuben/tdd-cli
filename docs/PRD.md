@@ -164,7 +164,7 @@ One execution of one project's test suite. **Never overwritten; append-only.**
 | `other_failures` | after baseline subtraction (§9.2) |
 | `others_observed` | `1` when the run could see failures outside the target; `0` for a target-only run (R9.1a), whose `other_failures` is `[]` because nothing else ran, not because nothing else failed |
 | `lint_outcome`, `typecheck_outcome` | per §9.4 |
-| `duration_ms`, `started_at` | |
+| `duration_ms`, `started_at` | `duration_ms`: how long the suite ran, as the runner reports it (pytest, vitest) or as the command's wall time (cargo, exec, gradle, xctest). Time spent waiting for a `lease` is not counted, so it compares with `timeout` (#265) |
 
 Invocation count per cycle is `COUNT(*)`, segmented by phase — never a stored counter.
 

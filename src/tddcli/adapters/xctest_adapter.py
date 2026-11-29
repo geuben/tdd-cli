@@ -42,7 +42,6 @@ targeted runs and `-enumerate-tests` for collection; nothing else.
 from __future__ import annotations
 
 import re
-import time
 from pathlib import Path
 
 from .base import (
@@ -261,9 +260,8 @@ class XCTestAdapter(Adapter):
             native = self.strip(target)
             cmd = f"{cmd} -only-testing:{native}"
 
-        started = time.monotonic()
         code, out, err = self._run_suite(cmd, env)
-        verdict.duration_ms = int((time.monotonic() - started) * 1000)
+        verdict.duration_ms = self.last_suite_ms
         combined = out + "\n" + err
 
         if _BUILD_FAILED_RE.search(combined):
