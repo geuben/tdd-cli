@@ -25,7 +25,9 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   `by_phase`, `by_project` and each cycle's `suite_s`, and `tdd doctor`'s timeout check
   never saw an xctest run. It now records each run's time, a failed build's included.
   No adapter counts time spent waiting for a `lease` as suite time, so an xctest
-  project's recorded duration compares with its `timeout`.
+  project's recorded duration compares with its `timeout`. The gradle and cargo adapters
+  used to count it, so a run that waited for a named lease reports less suite time than
+  before.
 
 ## [0.19.0] - 2026-11-08
 
