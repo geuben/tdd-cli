@@ -18,6 +18,13 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   stays off unless `TDD_TIMING=1`, with or without `--all`. In split mode, upgrade the
   runner's install with or before the agent's: an older runner rejects `--all`.
 
+### Fixed
+
+- **xctest suite runs are timed** (#265). The xctest adapter recorded every suite run as
+  0 ms, so `tdd metrics` left xctest time out of `time.suite_s`, `suite_share`,
+  `by_phase`, `by_project` and each cycle's `suite_s`, and `tdd doctor`'s timeout check
+  never saw an xctest run. It now records each run's time, a failed build's included.
+
 ## [0.19.0] - 2026-11-08
 
 ### Added
