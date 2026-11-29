@@ -96,7 +96,7 @@ def tracked_at_head(worktree: Path, paths: list[str]) -> set[str]:
 
 
 def status_porcelain(worktree: Path) -> list[tuple[str, str]]:
-    out = git(worktree, "status", "--porcelain=v1", "-uall")
+    out = git(worktree, "status", "--porcelain=v1", "-uall", "--no-renames")
     entries = []
     for line in out.splitlines():
         if not line.strip():

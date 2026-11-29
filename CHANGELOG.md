@@ -6,6 +6,16 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A `git mv` reaches staging and classification as its two paths** (#258). A staged
+  rename used to reach tdd as one path, `old -> new`. Inside a project root a phase commit
+  handed it to `git add` and the `advance` failed; outside every root it was flagged
+  `undeclared_file_touched` as one undeclared path. tdd now reads `git status` with rename
+  detection off, so a rename or copy is the old path's removal and the new path's
+  addition, each classified and staged on its own. The `git reset -q` and `tdd advance
+  --retry` workaround is no longer needed.
+
 ## [0.19.0] - 2026-11-08
 
 ### Added
