@@ -480,6 +480,13 @@ def _split_checks(
     )
 
 
+def _doctor_listing(checks: list[dict], every: bool) -> dict:
+    """What doctor prints of its checks (#253): only the failing ones unless `--all`,
+    and how many ran either way."""
+    listed = checks if every else [c for c in checks if not c["ok"]]
+    return {"checks": listed, "checks_run": len(checks)}
+
+
 def cmd_doctor(args) -> Envelope:
     checks, check = _doctor_checklist()
     split = runner_mod.load()
@@ -506,11 +513,8 @@ def cmd_doctor(args) -> Envelope:
         check("tdd.toml valid", True, f"{len(cfg.projects)} projects")
     except config_mod.ConfigError as exc:
         check("tdd.toml valid", False, str(exc))
-        listed = checks if args.all else [c for c in checks if not c["ok"]]
         return Envelope(
-            ok=False,
-            error="configuration invalid",
-            result={"checks": listed, "checks_run": len(checks)},
+            ok=False, error="configuration invalid", result=_doctor_listing(checks, args.all)
         )
 
     ledger = open_ledger(repo)
@@ -705,12 +709,10 @@ def cmd_doctor(args) -> Envelope:
     check("worktree clean", not blocking, _cleanliness_detail(blocking, unrelated))
 
     ok = all(c["ok"] for c in checks)
-    listed = checks if args.all else [c for c in checks if not c["ok"]]
     return Envelope(
         ok=ok,
         result={
-            "checks": listed,
-            "checks_run": len(checks),
+            **_doctor_listing(checks, args.all),
             "projects": projects,
             "healthy": ok,
             "mode": mode,

@@ -4,7 +4,8 @@ On a single-user machine the ledger is a SQLite file owned by the account that r
 `tdd`, which is the account the agent runs as. The agent cannot reach it by editing its
 worktree, but it can reach it by looking: `sqlite3 ~/.local/share/tdd-cli/*.sqlite3`
 opens it, and nothing in the file says afterwards that anyone did. `tdd doctor` reports
-this as `mode: single` and says so in its `ledger isolation` check.
+this as `mode: single`, and says so in its `ledger isolation` check, listed by
+`tdd doctor --all`.
 
 Split mode moves the ledger, and the process that observes the tests, to a second
 account:
@@ -126,7 +127,8 @@ If a file is unreadable the runner says which, with `reason: "worktree_unreadabl
 
 Run these as the agent's account, in a worktree:
 
-1. `tdd doctor` reports `mode: "split"`, `healthy: true`, and these three checks `ok`:
+1. `tdd doctor --all` reports `mode: "split"`, `healthy: true`, and these three checks `ok`
+   (plain `tdd doctor` lists only failing checks, so none of them):
    - `runs as the agent`: `id -u`, asked through sudo, answered with the agent's uid.
    - `ledger out of the agent's reach`: `test -r <ledger>`, as the agent, was refused.
    - `install not writable by the agent`: `test -w <install>`, as the agent, was refused.
@@ -314,7 +316,7 @@ The guest's `runner.toml` names the forwarded socket instead of a ledger home:
     ledger_socket = "/run/tdd-cli/ledger.sock"   # instead of ledger_home
     # core_budget = 4   # caps this guest's worker lease; defaults to the CPUs the runner may use
 
-Naming both `ledger_socket` and `ledger_home` is refused. In the guest, `tdd doctor`'s
+Naming both `ledger_socket` and `ledger_home` is refused. In the guest, `tdd doctor --all`'s
 `ledger reachable` check pings the service and names the source it reached:
 `socket /run/tdd-cli/ledger.sock (source vm-1)`.
 

@@ -6,6 +6,18 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **`tdd doctor` lists only the failing checks by default** (#253). `result.checks` now
+  holds only checks with `ok: false`, each with its `detail` and `project`. On a healthy
+  repo it is `[]`. A new `result.checks_run` counts every check doctor ran.
+  `healthy`, `mode`, `projects`, `ok`, the exit code and `next_action` are unchanged.
+  `tdd doctor --all` lists every check, as before. That includes the notices that always
+  pass (`executor identity`, `VIRTUAL_ENV`, `ledger isolation`, `driving skill
+  version`), so anything that reads a passing check needs `--all`. `command_timing`
+  stays off unless `TDD_TIMING=1`, with or without `--all`. In split mode, upgrade the
+  runner's install with or before the agent's: an older runner rejects `--all`.
+
 ## [0.19.0] - 2026-11-08
 
 ### Added
