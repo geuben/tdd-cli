@@ -57,3 +57,18 @@ def test_doctor_lists_only_the_failing_checks_by_default(repo, tmp_path):
             None,
         ),
     }
+
+
+def test_doctor_counts_every_check_it_ran_in_both_modes(repo, tmp_path):
+    roots = {
+        "healthy": _copy(repo, tmp_path, "healthy"),
+        "bad timeout": _copy(repo, tmp_path, "bad-timeout", lambda t: t + 'timeout    = "slow"\n'),
+    }
+    failing = {"healthy": 0, "bad timeout": 1}
+    said, expected = {}, {}
+    for name, root in roots.items():
+        short = run_cli(root, "doctor")["result"]
+        full = run_cli(root, "doctor", "--all")["result"]
+        said[name] = (len(short["checks"]), short.get("checks_run"), full.get("checks_run"))
+        expected[name] = (failing[name], len(full["checks"]), len(full["checks"]))
+    assert said == expected
