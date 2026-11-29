@@ -106,3 +106,17 @@ def test_a_git_mv_inside_the_cycle_root_stages_both_paths(repo):
         "backend/app/new.py",
         "backend/app/old.py",
     ]
+
+
+def test_paths_with_a_space_or_non_ascii_are_staged_verbatim(repo):
+    _start(repo, ONE)
+    _red(repo)
+    (repo / "backend" / "app" / "a b.py").write_text("A = 1\n")
+    (repo / "backend" / "app" / "é.py").write_text("E = 1\n")
+    green = _green(repo)
+
+    assert green["result"].get("staged") == [
+        "backend/app/a b.py",
+        "backend/app/calc.py",
+        "backend/app/é.py",
+    ]
