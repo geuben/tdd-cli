@@ -31,6 +31,23 @@ test_command = "xcodebuild test -scheme AppTests"
 lease        = "ios-simulator"
 """
 
+GRADLE_TOML = """\
+[project.android]
+root         = "android"
+adapter      = "gradle"
+test_paths   = ["src/test/"]
+test_command = "./gradlew testDebugUnitTest"
+lease        = "android-emulator"
+"""
+
+CARGO_TOML = """\
+[project.kernel]
+root       = "kernel"
+adapter    = "cargo"
+test_paths = ["tests/"]
+lease      = "kernel-suite"
+"""
+
 PASSING = (
     "Test Case '-[AppTests.SmokeTests testSmoke]' started.\n"
     "Test Case '-[AppTests.SmokeTests testSmoke]' passed (0.001 seconds).\n"
@@ -98,3 +115,18 @@ def test_an_xctest_run_records_its_command_time_on_every_path(tmp_path, monkeypa
     }
 
     assert found == {"passing": 1500, "failing": 1500, "build failure": 1500}
+
+
+def test_every_clock_timed_adapter_leaves_lease_waits_out(tmp_path, monkeypatch):
+    timed = {
+        "gradle": _adapter(tmp_path / "gradle", GRADLE_TOML, "android"),
+        "cargo": _adapter(tmp_path / "cargo", CARGO_TOML, "kernel"),
+        "xctest": _adapter(tmp_path / "xctest", XCTEST_TOML, "ios"),
+    }
+    _stub_suite(
+        monkeypatch, [(1, "FAILURE: Build failed", ""), (0, "", ""), (65, BUILD_FAILED, "")]
+    )
+
+    found = {name: adapter.run().duration_ms for name, adapter in timed.items()}
+
+    assert found == {"gradle": 1500, "cargo": 1500, "xctest": 1500}
