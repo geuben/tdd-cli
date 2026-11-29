@@ -2118,6 +2118,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_init)
 
     s = sub.add_parser("doctor", help="environment preflight")
+    s.add_argument("--all", action="store_true", help="also list the checks that passed")
     s.set_defaults(fn=cmd_doctor)
 
     plan = sub.add_parser("plan", help="plan contracts").add_subparsers(
