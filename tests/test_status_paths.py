@@ -4,7 +4,10 @@ or copy is two paths, never `old -> new`, and no path is C-quoted.
 
 from __future__ import annotations
 
+import shutil
+
 from conftest import git, run_cli, write_plan
+from tddcli import gitutil
 
 ONE = """---
 cycles:
@@ -61,3 +64,31 @@ def test_a_renamed_ancillary_file_fires_no_undeclared_event(repo):
 
     events = run_cli(repo, "metrics")["result"]["runs"][0]["integrity_events"]
     assert events.get("undeclared_file_touched", 0) == 0
+
+
+def test_every_rename_and_copy_form_is_two_dirty_paths(repo, tmp_path):
+    _commit(repo, "backend/app/old.py", "X = 1\n")
+    found = {}
+    for case in ("staged rename", "renamed then edited", "intent-to-add rename", "staged copy"):
+        r = tmp_path / case.replace(" ", "-")
+        shutil.copytree(repo, r, symlinks=True)
+        if case in ("staged rename", "renamed then edited"):
+            git(r, "mv", "backend/app/old.py", "backend/app/new.py")
+        if case == "renamed then edited":
+            (r / "backend" / "app" / "new.py").write_text("X = 2\n")
+        if case == "intent-to-add rename":
+            (r / "backend" / "app" / "old.py").rename(r / "backend" / "app" / "new.py")
+            git(r, "add", "-N", "backend/app/new.py")
+        if case == "staged copy":
+            git(r, "config", "status.renames", "copies")
+            shutil.copy(r / "backend" / "app" / "old.py", r / "backend" / "app" / "copy.py")
+            (r / "backend" / "app" / "old.py").write_text("X = 1\nY = 2\n")
+            git(r, "add", "-A")
+        found[case] = gitutil.dirty_paths(r)
+
+    assert found == {
+        "staged rename": {"backend/app/old.py", "backend/app/new.py"},
+        "renamed then edited": {"backend/app/old.py", "backend/app/new.py"},
+        "intent-to-add rename": {"backend/app/old.py", "backend/app/new.py"},
+        "staged copy": {"backend/app/old.py", "backend/app/copy.py"},
+    }
