@@ -489,7 +489,13 @@ def cmd_doctor(args) -> Envelope:
         return Envelope(
             ok=False,
             error="the runner cannot act as the agent",
-            result={"checks": checks, "projects": {}, "healthy": False, "mode": "split"},
+            result={
+                "checks": checks,
+                "checks_run": len(checks),
+                "projects": {},
+                "healthy": False,
+                "mode": "split",
+            },
             next_action=NextAction(Verb.RESOLVE_BLOCKER, "Resolve the failing checks above."),
         )
     worktree, repo = _locate()
