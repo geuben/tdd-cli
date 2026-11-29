@@ -230,7 +230,7 @@ def checkout_paths(worktree: Path, paths: list[str]) -> None:
 
 
 def staged_paths(worktree: Path) -> list[str]:
-    out = git(worktree, "diff", "--cached", "--name-only")
+    out = git(worktree, "diff", "--cached", "--name-only", "--no-renames")
     return [p for p in out.splitlines() if p.strip()]
 
 

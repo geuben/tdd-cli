@@ -14,7 +14,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   `undeclared_file_touched` as one undeclared path. tdd now reads `git status` with rename
   detection off, so a rename or copy is the old path's removal and the new path's
   addition, each classified and staged on its own. The `git reset -q` and `tdd advance
-  --retry` workaround is no longer needed.
+  --retry` workaround is no longer needed. `advance`'s `result.staged`, and the files the
+  ledger records for the commit, name both paths of a rename.
 
 ## [0.19.0] - 2026-11-08
 
