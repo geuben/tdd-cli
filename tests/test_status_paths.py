@@ -92,3 +92,17 @@ def test_every_rename_and_copy_form_is_two_dirty_paths(repo, tmp_path):
         "intent-to-add rename": {"backend/app/old.py", "backend/app/new.py"},
         "staged copy": {"backend/app/old.py", "backend/app/copy.py"},
     }
+
+
+def test_a_git_mv_inside_the_cycle_root_stages_both_paths(repo):
+    _commit(repo, "backend/app/old.py", "X = 1\n")
+    _start(repo, ONE)
+    _red(repo)
+    git(repo, "mv", "backend/app/old.py", "backend/app/new.py")
+    green = _green(repo)
+
+    assert green["result"].get("staged") == [
+        "backend/app/calc.py",
+        "backend/app/new.py",
+        "backend/app/old.py",
+    ]
