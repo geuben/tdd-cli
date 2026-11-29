@@ -225,7 +225,7 @@ def test_doctor_checks_the_driving_skills_declared_versions(repo):
             path.write_text(text)
         found = [
             c
-            for c in run_cli(repo, "doctor")["result"]["checks"]
+            for c in run_cli(repo, "doctor", "--all")["result"]["checks"]
             if c["check"] == "driving skill version"
         ]
         return found[0] if found else None

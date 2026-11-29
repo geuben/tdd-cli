@@ -129,7 +129,7 @@ and auditors should read the three layers accordingly.
    session; transcript contains no model records. An `executor_unknown` integrity event is
    emitted and `result.executor_warning` is set in the `run start` envelope.
 
-`tdd doctor` always reports an informational `executor identity` check (`ok: true`) showing
+`tdd doctor --all` always lists an informational `executor identity` check (`ok: true`) showing
 the resolved `<source>: <model>`, plus the reason when the source is `unknown`.
 
 An in-process subagent (Claude Code's Agent/Task tool) inherits the parent's session

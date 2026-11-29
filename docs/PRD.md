@@ -126,8 +126,9 @@ When resolution yields `unknown`, `run start` emits an `executor_unknown` integr
 (detail = the reason) and includes `executor_warning` in the success envelope so the gap is
 visible at the moment it can still be fixed.
 
-`tdd doctor` reports an informational `executor identity` check (always `ok: true`) showing
-`<source>: <model>`, plus the reason when the source is `unknown`.
+`tdd doctor --all` lists an informational `executor identity` check (always `ok: true`) showing
+`<source>: <model>`, plus the reason when the source is `unknown`. Plain `tdd doctor` lists
+failing checks only (#253).
 
 - **R5.1** The transcript lookup is isolated behind a single resolver so an undocumented format
   change breaks one function, not the tool.
@@ -567,13 +568,13 @@ commands emit `confirm_cycle_applicable` instead — the recovery action is `tdd
 | Command | Behaviour |
 |---|---|
 | `tdd init [--skill <harness> [--update-skill]]` | scaffold `tdd.toml` from detected projects, for human review; `--skill claude-code` also writes the driving skill, its hooks and (when absent) `.claude/settings.json` from the installed copies, and `--update-skill` replaces harness files that differ |
-| `tdd doctor` | preflight: registry valid, adapters runnable, reporters installed, worktree resolvable, no stale report artifacts, tree clean enough. `ok` mirrors `healthy` (cycle 17) — a failing check is a non-zero exit, not `ok: true` with `healthy: false` buried in `result` |
+| `tdd doctor [--all]` | preflight: registry valid, adapters runnable, reporters installed, worktree resolvable, no stale report artifacts, tree clean enough. `ok` mirrors `healthy` (cycle 17) — a failing check is a non-zero exit, not `ok: true` with `healthy: false` buried in `result`. By default `result.checks` lists only the failing checks, each with its `detail` and `project`; `--all` lists every check (#253). `result.checks_run` counts the checks run, in both modes. `healthy`, `mode`, `projects`, `ok`, the exit code and `next_action` are the same in both, and `--all` does not turn on `command_timing` (R8.4: `TDD_TIMING` is the switch) |
 
 **"Clean enough"** is scoped, not absolute: `worktree clean` fails only on dirt a run
 would read — a declared project root, a declared artifact path, or `tdd.toml` — with
 `config.is_ignored` excluding build residue (including the `.venv`/`node_modules`
 doctor's own probes write). Dirt anywhere else is named in the passing check's
-`detail` and left alone. Absolute cleanliness blocked agents on unrelated notes and
+`detail`, visible with `--all`, and left alone. Absolute cleanliness blocked agents on unrelated notes and
 editor settings.
 
 **Every failing check carries a `detail` naming what to fix**, enforced by the
@@ -583,7 +584,7 @@ one has no move left but to re-run doctor and read the same output again.
 
 When `VIRTUAL_ENV` is set in the agent's environment (in split mode, the one the client sends
 the runner, since the suites run with it), doctor records an informational `VIRTUAL_ENV` check (always
-`ok: true`). It names the project whose root holds the environment, or warns that the variable
+`ok: true`, so listed with `--all`). It names the project whose root holds the environment, or warns that the variable
 points outside every project root in `tdd.toml` and was inherited from whatever launched the
 shell, so a runner that honours it would run the suite in another environment (issue #99).
 
@@ -1107,8 +1108,8 @@ depend on any of them being installed.
   cross-worktree metrics a `GROUP BY` rather than a merge.
 - **R13.3a** The "per-user data directory" is the directory of whoever runs `tdd`. On a
   single-user install that is the agent's own account: the ledger is outside the worktree and
-  no further out of reach than that, and `tdd doctor` must say so (`mode: single`, the
-  `ledger isolation` notice) rather than claim isolation.
+  no further out of reach than that, and `tdd doctor` must say so (`mode: single` in every reply,
+  and the `ledger isolation` notice, listed with `--all`) rather than claim isolation.
 - **R13.10** **Split mode.** A machine with `/etc/tdd-cli/runner.toml` has a *runner* account
   that owns the ledger in a mode-700 directory and ignores the caller's `TDD_LEDGER_HOME`. Every
   other account is a *client*: its `tdd` answers `docs` and `init` itself and forwards every

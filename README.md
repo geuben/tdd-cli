@@ -567,7 +567,7 @@ and is never reclassified as a pin.
 | Command | Purpose |
 |---|---|
 | `tdd docs [topic]` | print the documentation shipped with this version; no network |
-| `tdd init [--skill claude-code [--update-skill]]` / `tdd doctor` | scaffold config (and the agent harness); environment preflight |
+| `tdd init [--skill claude-code [--update-skill]]` / `tdd doctor [--all]` | scaffold config (and the agent harness); environment preflight: failing checks only; `--all` lists every check |
 | `tdd plan register <path>` | parse and hash the contract |
 | `tdd plan paths <path>` | resolve a plan's test ids to repository file paths |
 | `tdd run start --plan <path>` | capture baselines, resolve executor, open cycle 1 |
@@ -703,7 +703,7 @@ The value must be in `(0, 1]`. Without it, the repo-wide default of 0.5 applies.
 report written, or one the adapter could not parse), whatever its failure ratio and even with
 `--accept-baseline`. The refusal carries `reason: "baseline_unreadable"` and a `projects` array of
 `{project, defect}`, where `defect` is the text a cycle would record as `tooling_defect`. Fix the
-environment and retry: `tdd doctor` notes a foreign `VIRTUAL_ENV` inherited from whatever launched
+environment and retry: `tdd doctor --all` notes a foreign `VIRTUAL_ENV` inherited from whatever launched
 the shell, and the project's reporter (`pytest-json-report` for pytest) must be installed.
 
 ### Standing-failure delta
@@ -798,7 +798,7 @@ in separate worktrees are isolated without a pruned worktree orphaning its histo
 
 That file is owned by whoever runs `tdd`. On a single-user machine that is the agent's own
 account, so "outside the worktree" is all the separation there is, and `tdd doctor` reports
-`mode: single` and says so. **Split mode** gives the ledger to a runner account the agent
+`mode: single` and says so in its `ledger isolation` check, listed with `--all`. **Split mode** gives the ledger to a runner account the agent
 cannot become:
 
 - the agent's `tdd` forwards every verb except `docs` and `init` to the runner, through one
