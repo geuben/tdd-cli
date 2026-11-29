@@ -195,3 +195,13 @@ def test_split_doctor_says_a_failed_collection_ran_through_the_runner_as_the_age
     detail = _check(run_cli(repo, "doctor"), "collectable")["detail"]
 
     assert f"ran through the split-mode runner, as {current_user()}" in detail, detail
+
+
+def test_a_runner_that_cannot_act_counts_the_one_check_it_ran(
+    repo, split_runner, monkeypatch, tmp_path
+):
+    """A refused hop stops doctor before anything else is probed: one check ran."""
+    agent_context(monkeypatch, umask=0o022, **_refuse_sudo(split_runner, tmp_path))
+    result = run_cli(repo, "--agent-context-stdin", "doctor")["result"]
+    said = ([c["check"] for c in result["checks"]], result.get("checks_run"))
+    assert said == (["runs as the agent"], 1)
