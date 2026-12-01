@@ -28,6 +28,16 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   project's recorded duration compares with its `timeout`. The gradle and cargo adapters
   used to count it, so a run that waited for a named lease reports less suite time than
   before.
+- **A `git mv` reaches staging and classification as its two paths** (#258). A staged
+  rename used to reach tdd as one path, `old -> new`. Inside a project root a phase commit
+  handed it to `git add` and the `advance` failed; outside every root it was flagged
+  `undeclared_file_touched` as one undeclared path. tdd now reads `git status` with rename
+  detection off, so a rename or copy is the old path's removal and the new path's
+  addition, each classified and staged on its own. The `git reset -q` and `tdd advance
+  --retry` workaround is no longer needed. `advance`'s `result.staged`, and the files the
+  ledger records for the commit, name both paths of a rename. A path with a space or a
+  non-ASCII character is no longer C-quoted. It used to be taken for a path outside every
+  project, flagged `undeclared_file_touched` and left out of the commit.
 
 ## [0.19.0] - 2026-11-08
 
