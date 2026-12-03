@@ -646,11 +646,13 @@ For the passed-on-arrival case, which occurred in 4 of 8 executed cycles in the 
 | Command | Behaviour |
 |---|---|
 | `tdd sensitivity begin` | record `git diff` and the untracked-file set as the reference state |
-| `tdd sensitivity check` | run the suite with the agent's mutation in place; require the target to now fail; record the mutation diff and the observed failure; each adapter extracts a one-line `target_evidence` (the assertion line, not runner noise), stored in `sensitivity_check.evidence_line` (schema v7) and rendered as the `observed:` snippet in the friction log |
-| `tdd sensitivity end` | `git checkout --` the mutated tracked paths, then assert the resulting `git diff` is byte-identical to the reference; emit `restore_mismatch` on any difference |
+| `tdd sensitivity check` | run the suite with the agent's mutation in place; require the target to now fail; when it does, record the mutation diff and the observed failure (a check that does not make it fail records nothing, so a later one cannot undo an earlier one that did, #272); each adapter extracts a one-line `target_evidence` (the assertion line, not runner noise), stored in `sensitivity_check.evidence_line` (schema v7) and rendered as the `observed:` snippet in the friction log |
+| `tdd sensitivity end` | `git checkout --` the mutated tracked paths, then assert the resulting `git diff` is byte-identical to the reference; emit `restore_mismatch` on any difference; when no `check` since `begin` made the target fail, still restore, but reply `ok: false` with `run_sensitivity_check` instead of reporting the check verified (#272) |
 
 - **R8.4** A cycle that passed on arrival cannot reach `CLOSED` without a completed sensitivity
-  check or an explicit annotated waiver.
+  check or an explicit annotated waiver. A sensitivity check is completed only when a
+  `tdd sensitivity check` between its `begin` and its `end` made the target fail, and its `end`
+  verified the restore. `begin` then `end` alone completes nothing (#272).
 - **R8.5** The reference state is a recorded diff, not a stash. At a passed-on-arrival the RED test
   is written but uncommitted, so the tree is legitimately dirty; restoration must return to *that*
   state, never to HEAD, and must never touch the uncommitted test.
