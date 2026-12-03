@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from conftest import run_cli, write_plan
+from conftest import git, run_cli, write_plan
 from tddcli.blocker_lint import lint_text
 from tddcli.cli import BLOCKER_KINDS
 
@@ -77,3 +77,12 @@ def test_handoff_skill_lists_exactly_the_blocker_kinds_tdd_accepts():
     text = " ".join(HANDOFF_SKILL.read_text().split())
     listed = re.search(r"`tdd blocker` accepts only (.*?)\)", text)
     assert set(re.findall(r"`([a-z_]+)`", listed.group(1) if listed else "")) == BLOCKER_KINDS
+
+
+def test_run_start_opens_a_run_for_a_plan_no_longer_at_head(repo):
+    plan = write_plan(repo, PLAN.replace("environment", "plan_defect"))
+    run_cli(repo, "plan", "register", plan)
+    git(repo, "rm", "-q", plan)
+    git(repo, "commit", "-q", "-m", "drop the plan")
+    out = run_cli(repo, "run", "start", "--plan", plan)
+    assert out["ok"] is True
