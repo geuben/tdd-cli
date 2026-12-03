@@ -7,6 +7,8 @@ and the RED-first violation rate becomes useless on refactoring plans.
 
 from __future__ import annotations
 
+import shutil
+
 from conftest import git, run_cli, write_plan
 
 PIN_PLAN = """---
@@ -136,3 +138,76 @@ cycles:
         " which commits only under commit_pin and commit_refactor."
         " Declare the message as commit_pin.",
     )
+
+
+GREET = 'def greet(name):\n    return f"hello {name}"\n'
+IDLE = GREET + "\n\nUNUSED = 1\n"
+BITING = 'def greet(name):\n    return "goodbye"\n'
+UNVERIFIED = "no sensitivity check made the target fail — nothing is verified"
+
+
+def _at_sensitivity(repo):
+    setup_pin(repo)
+    (repo / "backend" / "tests" / "test_greet.py").write_text(PIN_TEST)
+    assert run_cli(repo, "advance")["run"]["phase"] == "SENSITIVITY_REQUIRED"
+
+
+def test_sensitivity_end_with_no_check_leaves_the_cycle_unverified(repo):
+    _at_sensitivity(repo)
+    run_cli(repo, "sensitivity", "begin")
+    run_cli(repo, "sensitivity", "end")
+    out = run_cli(repo, "advance")
+    assert (out["run"]["phase"], out["next_action"]["verb"]) == (
+        "SENSITIVITY_REQUIRED",
+        "run_sensitivity_check",
+    )
+
+
+def _mutate(repo, source):
+    (repo / "backend" / "app" / "greet.py").write_text(source)
+
+
+def test_a_check_that_does_not_bite_leaves_the_cycle_unverified(repo):
+    _at_sensitivity(repo)
+    run_cli(repo, "sensitivity", "begin")
+    _mutate(repo, IDLE)
+    run_cli(repo, "sensitivity", "check")
+    run_cli(repo, "sensitivity", "end")
+    out = run_cli(repo, "advance")
+    assert (out["run"]["phase"], out["next_action"]["verb"]) == (
+        "SENSITIVITY_REQUIRED",
+        "run_sensitivity_check",
+    )
+
+
+def test_a_check_that_bit_counts_after_a_later_check_that_did_not(repo):
+    _at_sensitivity(repo)
+    run_cli(repo, "sensitivity", "begin")
+    _mutate(repo, BITING)
+    run_cli(repo, "sensitivity", "check")
+    _mutate(repo, IDLE)
+    run_cli(repo, "sensitivity", "check")
+    run_cli(repo, "sensitivity", "end")
+    out = run_cli(repo, "advance")
+    assert out["run"]["phase"] == "AWAITING_REFACTOR"
+
+
+def test_an_unverified_sensitivity_end_restores_and_asks_for_a_new_check(repo, tmp_path):
+    found = {}
+    for case, mutations in {"no check": [], "a check that did not bite": [IDLE]}.items():
+        r = tmp_path / case.replace(" ", "-")
+        shutil.copytree(repo, r, symlinks=True)
+        _at_sensitivity(r)
+        run_cli(r, "sensitivity", "begin")
+        for m in mutations:
+            _mutate(r, m)
+            run_cli(r, "sensitivity", "check")
+        ended = run_cli(r, "sensitivity", "end")
+        found[case] = (
+            ended["ok"],
+            ended.get("error"),
+            ended["next_action"]["verb"],
+            ended["result"].get("restored_ok"),
+        )
+    expected = (False, UNVERIFIED, "run_sensitivity_check", True)
+    assert found == {"no check": expected, "a check that did not bite": expected}
