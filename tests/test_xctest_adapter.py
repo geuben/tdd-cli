@@ -456,6 +456,18 @@ cycles:
 # Plan
 """
 
+COMMAND = (
+    "xcodebuild test -project App.xcodeproj -scheme AppTests"
+    " -destination 'platform=iOS Simulator,name=App-Unit'"
+)
+
+PREFLIGHT_FAILED_OUTPUT = """\
+Testing failed:
+\tAppTests: Failed to prepare device 'App-Unit' for impending launch.
+
+** TEST FAILED **
+"""
+
 
 def test_a_run_that_exits_0_with_no_test_case_leaves_the_target_to_adoption(repo_xctest):
     plan = write_plan(repo_xctest, NEW_CASE_PLAN)
@@ -507,3 +519,16 @@ def test_run_start_refuses_a_broken_xcodebuild_test_build_with_its_error(repo_xc
             }
         ],
     )
+
+
+def test_a_run_in_which_no_test_case_ran_says_why(tmp_path):
+    adapter = make_adapter(tmp_path)
+    target = "native-ios::AppTests/PollCadenceTests/testPollIntervalScalesOnlyUnderE2E"
+    with patch.object(type(adapter), "_run_suite", return_value=(65, PREFLIGHT_FAILED_OUTPUT, "")):
+        targeted = adapter.run(target)
+        untargeted = adapter.run()
+    reason = f"`{COMMAND}` exited 65: {PREFLIGHT_FAILED_OUTPUT.strip()}"
+    assert {
+        "target": (targeted.target_outcome, targeted.target_failure),
+        "no target": untargeted.error,
+    } == {"target": (NOT_COLLECTED, reason), "no target": reason}
