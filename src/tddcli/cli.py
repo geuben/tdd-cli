@@ -44,7 +44,7 @@ from . import ledger as ledger_mod
 from . import runner as runner_mod
 from . import service as service_mod
 from . import target_lint as target_lint_mod
-from .adapters.base import FAILED, NOT_COLLECTED
+from .adapters.base import FAILED, NOT_COLLECTED, PASSED
 from .advance import advance as do_advance
 from .advance import untouched_sentence
 from .envelope import (
@@ -1608,7 +1608,19 @@ def cmd_sensitivity(args) -> Envelope:
         outcomes, _, verdicts, failure_text = engine.run_projects(
             projects, targets, cycle, "SENSITIVITY", False, target_only=True
         )
-        no_report = next((v for v in verdicts if v.error and v.target), None)
+        reached = {
+            row["target_test"]
+            for row in ledger.invocations(cycle["id"])
+            if row["target_outcome"] in (PASSED, FAILED, NOT_COLLECTED)
+        }
+        no_report = None
+        for verdict in verdicts:
+            if verdict.error and verdict.target:
+                failure_text = verdict.error
+                if verdict.target in reached:
+                    outcomes[verdict.target] = NOT_COLLECTED
+                elif no_report is None:
+                    no_report = verdict
         if no_report is not None:
             return Envelope(
                 ok=False,
@@ -1625,6 +1637,7 @@ def cmd_sensitivity(args) -> Envelope:
                 ),
             )
         # A mutation that breaks collection also proves the test depends on the code.
+        # A suite that stops under the mutation is the same case once the cycle reached the target.
         bites = bool(outcomes) and all(o in (FAILED, NOT_COLLECTED) for o in outcomes.values())
         evidence = next((v.target_evidence for v in verdicts if v.target_evidence), "")
         if not bites:
