@@ -25,7 +25,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   replied "the test pins nothing", telling the executor to change a correct test. Once a
   run in the cycle has reached the target, the check now counts it as making the target
   fail: the target reads `not_collected` and the runner's message is the observed failure.
-  Before that, the check fails with the runner's message instead.
+  Before that, the check fails with the runner's message instead. A pytest run that writes
+  no report now keeps the end of its output, where the error is, as well as the start.
 - **xctest suite runs are timed** (#265). The xctest adapter recorded every suite run as
   0 ms, so `tdd metrics` left xctest time out of `time.suite_s`, `suite_share`,
   `by_phase`, `by_project` and each cycle's `suite_s`, and `tdd doctor`'s timeout check

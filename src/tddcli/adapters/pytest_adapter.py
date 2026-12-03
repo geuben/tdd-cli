@@ -142,7 +142,7 @@ class PytestAdapter(Adapter):
             if report is None:
                 return None, (
                     f"`{base_cmd}` produced no JSON report"
-                    " (is pytest-json-report installed?): " + (err or out)[:500]
+                    " (is pytest-json-report installed?): " + clip_failure(err or out, 500)
                 )
             return json.loads(report), ""
         finally:
