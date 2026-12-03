@@ -10,6 +10,7 @@ RED — detected exactly, in every language, without parsing a line of source.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -50,6 +51,11 @@ class Classification:
         self.stubs = sorted(set(self.stubs) | chosen)
 
 
+def covered_by_ancillary(rel: str, ancillary: Iterable[str]) -> bool:
+    """True when an `ancillary_files` entry names `rel` or a directory above it (#283)."""
+    return any(rel == entry or rel.startswith(entry + "/") for entry in ancillary)
+
+
 def classify(
     config: Config,
     changed: set[str],
@@ -74,7 +80,7 @@ def classify(
         if config.is_generated(rel):  # R7.7
             out.generated.append(rel)
             continue
-        if rel in (ancillary or set()):
+        if covered_by_ancillary(rel, ancillary or ()):
             out.ancillary.append(rel)
             continue
         owner = config.owning_project(rel)

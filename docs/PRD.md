@@ -874,6 +874,9 @@ The CLI stages; it never delegates staging to the agent, and it never runs `git 
   A rename or copy is two paths here, the old path's removal and the new path's addition,
   each classified on its own: the tool reads `git status` with rename detection off (#258).
   Paths are read NUL-separated (`-z`), so none is C-quoted.
+  A path an `ancillary_files` entry covers is ancillary and is staged at GREEN and
+  REFACTOR. An entry covers the path it names and every path under it, as an artifact's
+  `path` does: `events` covers `events/01J9ZK.yaml` (#283).
 - **R9.14** If the RED commit's staged set would contain a file that is neither a test nor a
   declared stub, that is the "implementation written during RED" violation. It is detected here,
   exactly, in both languages, with no source parsing.

@@ -269,9 +269,11 @@ no declared cycle uses, a duplicate name or a mapping with no scope fails regist
 touch outside any registered project root (cross-project ripples, companion documents).
 Paths are hash-frozen with the plan blob like all other front-matter. A changed path that
 matches the list is classified as *declared* — no `undeclared_file_touched` event fires —
-and is staged into the GREEN/REFACTOR phase commit alongside the cycle's own files. A path
-not on the list still fires `undeclared_file_touched` exactly as today. This is a
-plan-level list only; per-cycle overrides are a planned follow-up.
+and is staged into the GREEN/REFACTOR phase commit alongside the cycle's own files. An entry
+covers the path it names and every path under it, the way an artifact's `path` does: `events`
+covers `events/01J9ZK.yaml`. So files whose names exist only after the cycle runs are
+declared by their directory. A path not on the list still fires `undeclared_file_touched`
+exactly as today. This is a plan-level list only; per-cycle overrides are a planned follow-up.
 
 `reference_paths` — a plan-level list of repo-root-relative paths the run must not write:
 golden or reference files produced independently of the code under test, which a test

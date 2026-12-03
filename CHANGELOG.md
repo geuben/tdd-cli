@@ -57,6 +57,12 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   and its guests both run this release. Mixed versions refuse nothing, but an older host
   still accepts `begin` then `end`, and an older guest still records a check that did not
   bite.
+- **A directory in `ancillary_files` covers the files under it** (#283). An entry such
+  as `events` used to match only a path named exactly `events`. A file the cycle wrote
+  under it, `events/01J9ZK.yaml`, was flagged `undeclared_file_touched`, left out of the
+  phase commit, and blocked the run when it closed. An entry now covers the path it names
+  and every path under it, as an artifact's `path` does, so a plan can declare files
+  whose names exist only after the cycle runs by their directory.
 
 ## [0.19.0] - 2026-11-08
 
