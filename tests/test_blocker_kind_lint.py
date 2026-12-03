@@ -86,3 +86,15 @@ def test_run_start_opens_a_run_for_a_plan_no_longer_at_head(repo):
     git(repo, "commit", "-q", "-m", "drop the plan")
     out = run_cli(repo, "run", "start", "--plan", plan)
     assert out["ok"] is True
+
+
+def test_run_start_refuses_a_plan_edited_to_name_an_unknown_blocker_kind(repo):
+    plan = write_plan(repo, PLAN.replace("environment", "plan_defect"))
+    run_cli(repo, "plan", "register", plan)
+    write_plan(repo, PLAN)  # commits the edit: the registered blob no longer matches HEAD
+    out = run_cli(repo, "run", "start", "--plan", plan)
+    assert (out["ok"], out["result"].get("reason"), out["result"].get("findings")) == (
+        False,
+        "blocker_kind_lint",
+        [{"line": 12, "kind": "environment", "text": LINE_12}],
+    )
