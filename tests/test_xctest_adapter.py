@@ -425,6 +425,61 @@ def test_the_scan_gives_a_class_the_tests_of_its_extension(tmp_path):
     )
 
 
+BODY_SOURCES = {
+    "AppTests/CartTests.swift": '''\
+import XCTest
+
+// class LegacyCartTests: XCTestCase { func testLegacy() {} }
+
+/* class DraftCartTests: XCTestCase {
+    func testDraft() {}
+} */
+
+final class CartTests: XCTestCase {
+    func testAddsItem() {
+        XCTAssertEqual(label("}"), "}")
+    }
+
+    func testRemovesItem() {}
+
+    struct Expectation {
+        func testLikeMatcher() -> Bool { true }
+    }
+}
+
+@MainActor public final class PriceTests : XCTestCase, PriceAsserting {
+    func testRoundsHalfUp() {
+        let json = """
+        { "price": 1
+        """
+        XCTAssertFalse(json.isEmpty)
+    }
+}
+
+class CartFixture {
+    func testLikeHelper() {}
+}
+
+func testHelperAtFileScope() {}
+''',
+}
+
+
+def test_the_scan_gives_each_class_only_the_tests_in_its_body(tmp_path):
+    assert _scan(tmp_path, BODY_SOURCES) == (
+        {
+            "native-ios::AppTests/CartTests/testAddsItem",
+            "native-ios::AppTests/CartTests/testRemovesItem",
+            "native-ios::AppTests/PriceTests/testRoundsHalfUp",
+        },
+        {
+            "AppTests/CartTests/testAddsItem": ["AppTests/CartTests.swift"],
+            "AppTests/CartTests/testRemovesItem": ["AppTests/CartTests.swift"],
+            "AppTests/PriceTests/testRoundsHalfUp": ["AppTests/CartTests.swift"],
+        },
+    )
+
+
 # ---------------------------------------------------------------------------
 # Doctor gate — collectable()
 # ---------------------------------------------------------------------------
