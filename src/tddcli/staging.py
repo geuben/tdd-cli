@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -51,6 +52,11 @@ class Classification:
         self.stubs = sorted(set(self.stubs) | chosen)
 
 
+def path_forms(path: str, roots: Iterable[str]) -> set[str]:
+    """Every form a declared path may be committed under: as written, or under a root."""
+    return {os.path.normpath(path)} | {os.path.normpath(os.path.join(r, path)) for r in roots}
+
+
 def classify(
     config: Config,
     changed: set[str],
@@ -63,9 +69,7 @@ def classify(
     out = Classification()
     stub_set = set(declared.stub_expected) if declared else set()
     roots = {config.project(p).root for p in cycle_projects}
-    files_set: set[str] = set()
-    for p in declared.files if declared else []:
-        files_set |= {os.path.normpath(p)} | {os.path.normpath(os.path.join(r, p)) for r in roots}
+    files_set = {f for p in (declared.files if declared else []) for f in path_forms(p, roots)}
 
     for rel in sorted(changed):
         # build output is never authored, whether or not git tracks it (#98)
