@@ -1,0 +1,44 @@
+"""The vitest adapter reads each suite's JSON report from the file it names with
+`--outputFile.json`, and from stdout when that file holds none (#278)."""
+
+from __future__ import annotations
+
+import json
+import shlex
+import sys
+from pathlib import Path
+
+from tddcli import adapters
+from tddcli import config as config_mod
+
+FAKE = f"{shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).parent / 'fake_vitest.py'))}"
+A_WORKS = "frontend::src/a.test.ts > a works"
+A_BREAKS = "frontend::src/a.test.ts > a breaks"
+
+
+def _adapter(root: Path, mode: str, extra: str = ""):
+    (root / "frontend" / "src" / "contract").mkdir(parents=True)
+    (root / "frontend" / "src" / "a.test.ts").write_text(
+        "case: a > works = pass\ncase: a > breaks = fail\n"
+    )
+    (root / "frontend" / "src" / "contract" / "b.test.ts").write_text("case: b > works = pass\n")
+    (root / "tdd.toml").write_text(
+        "[project.frontend]\n"
+        'root         = "frontend"\n'
+        'adapter      = "vitest"\n'
+        'test_paths   = ["**/*.test.ts"]\n'
+        f"test_command = {json.dumps(FAKE + ' run src/a.test.ts')}\n"
+        f'env          = {{ FAKE_VITEST_REPORT = "{mode}" }}\n' + extra
+    )
+    return adapters.build(config_mod.load(root).project("frontend"), root)
+
+
+def test_a_report_on_stdout_is_read_when_the_output_file_holds_none(tmp_path):
+    found = {}
+    for mode in ("stdout", "empty"):
+        verdict = _adapter(tmp_path / mode, mode).run()
+        found[mode] = (verdict.error, verdict.passed, verdict.failed)
+    assert found == {
+        "stdout": (None, [A_WORKS], [A_BREAKS]),
+        "empty": (None, [A_WORKS], [A_BREAKS]),
+    }

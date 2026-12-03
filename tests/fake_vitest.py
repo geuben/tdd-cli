@@ -10,13 +10,19 @@ reported by `run`: a collect/run disagreement no real runner produces on purpose
 
 - `list [--json] [<rel file>…]` prints `[core] <rel> > <titles joined " > ">` per
   case — a named vitest project — or, with `--json`, vitest's JSON listing.
-- `run --reporter=json [<rel file>] [-t <pattern>]` prints vitest's JSON report,
-  `-t` filtering with `re.search` on the space-joined fullName; exit 1 on a failure.
+- `run --reporter=json [<rel file>] [-t <pattern>] [--outputFile.json=<path>]` prints
+  vitest's JSON report, `-t` filtering with `re.search` on the space-joined fullName;
+  exit 1 on a failure.
+
+`FAKE_VITEST_REPORT` picks where `run` puts the report: `stdout` (the default) ignores
+`--outputFile.json`; `empty` leaves an empty file at its path. Both print the report on
+stdout.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -52,6 +58,7 @@ def main(argv: list[str]) -> int:
     as_json = False
     pattern = None
     files: list[str] = []
+    output_file: str | None = None
     i = 0
     while i < len(rest):
         arg = rest[i]
@@ -62,6 +69,8 @@ def main(argv: list[str]) -> int:
         elif arg == "-t":
             i += 1
             pattern = rest[i]
+        elif arg.startswith("--outputFile.json="):
+            output_file = arg.split("=", 1)[1]
         else:
             files.append(arg)
         i += 1
@@ -113,6 +122,9 @@ def main(argv: list[str]) -> int:
             for rel, ts in suites.items()
         ],
     }
+    mode = os.environ.get("FAKE_VITEST_REPORT", "stdout")
+    if mode == "empty" and output_file is not None:
+        Path(output_file).write_text("")
     print(json.dumps(report))
     return 1 if failed else 0
 
