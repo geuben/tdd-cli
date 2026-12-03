@@ -889,7 +889,7 @@ class Ledger:
     def completed_sensitivity(self, cycle_id: int) -> sqlite3.Row | None:
         return self.one(
             "SELECT * FROM sensitivity_check WHERE cycle_id = ? AND restored_ok = 1"
-            " ORDER BY id DESC LIMIT 1",
+            " AND mutation_diff IS NOT NULL ORDER BY id DESC LIMIT 1",
             (cycle_id,),
         )
 
