@@ -2,7 +2,8 @@
 
 All tests run without Xcode installed: they exercise the parsing and
 command-construction logic against fake output strings, exactly as
-test_vitest_adapter.py tests vitest parsing with captured vitest output.
+test_vitest_adapter.py tests vitest parsing with captured vitest output, or drive the CLI
+end to end through `fake_xcodebuild.py`.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
+from conftest import run_cli, write_plan
 from tddcli import config as config_mod
 from tddcli.adapters.base import FAILED, NOT_COLLECTED, NOT_FOUND, PASSED
 from tddcli.adapters.xctest_adapter import _CASE_RE, _ENUMERATE_LINE_RE, XCTestAdapter
@@ -438,3 +440,32 @@ def test_failure_for_with_bad_id_returns_clipped_combined(tmp_path):
     # A two-part id (no bundle) falls back to returning the full output
     detail = adapter._failure_for(XCODEBUILD_OUTPUT, "PollCadenceTests/testFoo")
     assert len(detail) > 0
+
+
+# ---------------------------------------------------------------------------
+# run() — a run in which no test case ran (#285)
+# ---------------------------------------------------------------------------
+
+NEW_CASE_PLAN = """---
+cycles:
+  - n: 1
+    project: ios
+    title: "a new xctest case"
+    test: "AppTests/NewTests/testNew"
+---
+# Plan
+"""
+
+
+def test_a_run_that_exits_0_with_no_test_case_leaves_the_target_to_adoption(repo_xctest):
+    plan = write_plan(repo_xctest, NEW_CASE_PLAN)
+    assert run_cli(repo_xctest, "plan", "register", plan)["ok"]
+    assert run_cli(repo_xctest, "run", "start", "--plan", plan)["ok"]
+    (repo_xctest / "ios" / "AppTests" / "NewTests.swift").write_text(
+        "case: NewTests/testRenamed = fail\n"
+    )
+    reply = run_cli(repo_xctest, "advance")
+    assert (reply["next_action"]["verb"], reply["result"].get("failure")) == (
+        "write_implementation",
+        "/fake/NewTests.swift:1: error: -[AppTests.NewTests testRenamed] : XCTAssertTrue failed",
+    )
