@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
-from conftest import run_cli, write_plan
+from conftest import git, run_cli, write_plan
 from tddcli import config as config_mod
 from tddcli.adapters.base import FAILED, NOT_COLLECTED, NOT_FOUND, PASSED
 from tddcli.adapters.xctest_adapter import _CASE_RE, _ENUMERATE_LINE_RE, XCTestAdapter
@@ -482,4 +482,28 @@ def test_a_compile_error_under_xcodebuild_test_asks_for_a_stub_with_the_error(re
     assert (reply["next_action"]["verb"], reply["result"].get("failure")) == (
         "create_stub",
         "/fake/NewTests.swift:1:1: error: cannot find 'newThing' in scope",
+    )
+
+
+def test_run_start_refuses_a_broken_xcodebuild_test_build_with_its_error(repo_xctest):
+    (repo_xctest / "ios" / "AppTests" / "SmokeTests.swift").write_text(
+        "class SmokeTests: XCTestCase {\n"
+        "    func testSmoke() {}\n"
+        "}\n"
+        "case: SmokeTests/testSmoke = pass\n"
+        "error: cannot find 'smoke' in scope\n"
+    )
+    git(repo_xctest, "add", "-A")
+    git(repo_xctest, "commit", "-q", "-m", "break the build")
+    plan = write_plan(repo_xctest, NEW_CASE_PLAN)
+    assert run_cli(repo_xctest, "plan", "register", plan)["ok"]
+    reply = run_cli(repo_xctest, "run", "start", "--plan", plan)
+    assert (reply["result"].get("reason"), reply["result"].get("projects")) == (
+        "baseline_unreadable",
+        [
+            {
+                "project": "ios",
+                "defect": "/fake/SmokeTests.swift:1:1: error: cannot find 'smoke' in scope",
+            }
+        ],
     )
