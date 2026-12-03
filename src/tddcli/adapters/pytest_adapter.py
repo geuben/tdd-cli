@@ -174,6 +174,7 @@ class PytestAdapter(Adapter):
             report, error = self._suite_report(base_cmd, extra_env)
             if report is None:
                 verdict.error = error
+                verdict.target_evidence = self._evidence_line(error)
                 return verdict
             verdict.duration_ms += int(report.get("duration", 0) * 1000)
             tests.extend(report.get("tests", []))

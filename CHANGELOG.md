@@ -27,6 +27,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   fail: the target reads `not_collected` and the runner's message is the observed failure.
   Before that, the check fails with the runner's message instead. A pytest run that writes
   no report now keeps the end of its output, where the error is, as well as the start.
+  The check's `observed:` line in the friction log is the error line.
 - **xctest suite runs are timed** (#265). The xctest adapter recorded every suite run as
   0 ms, so `tdd metrics` left xctest time out of `time.suite_s`, `suite_share`,
   `by_phase`, `by_project` and each cycle's `suite_s`, and `tdd doctor`'s timeout check
