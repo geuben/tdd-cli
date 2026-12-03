@@ -20,6 +20,12 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Split mode's late baseline probe is readable by the runner** (#274). A close sweep that
+  reached a project with no baseline, and `tdd resume --unblock --accept-failures`, failed with
+  `worktree_unreadable`: the probe worktree was a mode-700 directory in the agent's
+  `TMPDIR`, which the runner cannot enter. It is now made under `/tmp`, with the mode a
+  directory gets under the agent's umask, never group- or world-writable. Other temporary
+  directories the agent's commands use stay mode 700. Single-user mode is unchanged.
 - **xctest suite runs are timed** (#265). The xctest adapter recorded every suite run as
   0 ms, so `tdd metrics` left xctest time out of `time.suite_s`, `suite_share`,
   `by_phase`, `by_project` and each cycle's `suite_s`, and `tdd doctor`'s timeout check
