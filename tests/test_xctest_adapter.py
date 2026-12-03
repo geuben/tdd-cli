@@ -634,3 +634,62 @@ def test_failure_for_with_bad_id_returns_clipped_combined(tmp_path):
     # A two-part id (no bundle) falls back to returning the full output
     detail = adapter._failure_for(XCODEBUILD_OUTPUT, "PollCadenceTests/testFoo")
     assert len(detail) > 0
+
+
+EDGE_SOURCES = {
+    "AppTests/EdgeTests.swift": '''\
+import XCTest
+
+/* outer /* inner */ class HiddenTests: XCTestCase { func testHidden() {} } */
+
+class HelperBase: XCTestCaseHelper {
+    func testNotATest() {}
+}
+
+final class EdgeTests: XCTestCase {
+    func testEscapedQuote() {
+        XCTAssertEqual(quote(), "\\"}")
+        XCTAssertEqual(open(), "x{")
+    }
+
+    func testAfterMultiline() {
+        let text = """
+        }
+        """
+        XCTAssertFalse(text.isEmpty)
+    }
+
+    func testUnterminated() {
+        let draft = "mid-edit, no closing quote
+    }
+
+    #if os(iOS)
+    func testPlatform() {}
+    #else
+    func testPlatform() {}
+    #endif
+
+    func testLast() {}
+}
+''',
+}
+
+
+def test_the_scan_reads_nested_comments_escapes_and_unclosed_strings(tmp_path):
+    """Lexer edges of the scan (#281): each fixture part pins one branch."""
+    assert _scan(tmp_path, EDGE_SOURCES) == (
+        {
+            "native-ios::AppTests/EdgeTests/testEscapedQuote",
+            "native-ios::AppTests/EdgeTests/testAfterMultiline",
+            "native-ios::AppTests/EdgeTests/testUnterminated",
+            "native-ios::AppTests/EdgeTests/testPlatform",
+            "native-ios::AppTests/EdgeTests/testLast",
+        },
+        {
+            "AppTests/EdgeTests/testEscapedQuote": ["AppTests/EdgeTests.swift"],
+            "AppTests/EdgeTests/testAfterMultiline": ["AppTests/EdgeTests.swift"],
+            "AppTests/EdgeTests/testUnterminated": ["AppTests/EdgeTests.swift"],
+            "AppTests/EdgeTests/testPlatform": ["AppTests/EdgeTests.swift"],
+            "AppTests/EdgeTests/testLast": ["AppTests/EdgeTests.swift"],
+        },
+    )

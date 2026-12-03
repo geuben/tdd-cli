@@ -20,9 +20,10 @@ Collection strategy (R10.3):
   Source-scan fallback — read every Swift file under `test_paths`, then keep
            each class whose superclass chain reaches `XCTestCase` through the
            classes those files declare, with the `func testBar()` methods in
-           its body, its extensions, or the classes it inherits from.  The bundle name comes from `-scheme` in
-           `test_command`.  One unreadable file is recorded against itself and
-           cannot destroy the rest of the set.
+           its body, its extensions, or the classes it inherits from.  The
+           bundle name comes from `-scheme` in `test_command`.  One unreadable
+           file is recorded against itself and cannot destroy the rest of the
+           set.
 
 Config (`tdd.toml`):
 
@@ -92,8 +93,9 @@ def _blank_comments_and_strings(text: str) -> str:
     """Return `text` with comments and string literals replaced by spaces.
 
     Covers `//` comments, nested `/* … */` comments, `"…"` strings with
-    backslash escapes, and triple-quoted multi-line strings.  Newlines are kept, so a
-    brace or a declaration inside any of them is never read as code.
+    backslash escapes, and triple-quoted multi-line strings.  A string left
+    open ends at its line.  Newlines are kept, so a brace or a declaration
+    inside any of them is never read as code.
     """
     out: list[str] = []
     i, n = 0, len(text)
@@ -285,8 +287,8 @@ class XCTestAdapter(Adapter):
         A class's tests are the `func testBar()` methods in its body or in an
         `extension` of it, in any file, and those it inherits, as xcodebuild
         runs them; an inherited id maps to the file of the nearest class in
-        the chain that declares the method.  Returns the map from native id to the
-        project-root-relative files declaring it, and the files that could not
+        the chain that declares the method.  Returns the map from native id to
+        the project-root-relative files declaring it, and the files that could not
         be read (each recorded against itself alone).  The batch path is
         authoritative; this is a fallback.
         """
