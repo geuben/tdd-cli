@@ -229,9 +229,7 @@ class Config:
         owner = self.owning_project(rel_path)
         if owner is None:
             return False
-        return any(
-            p.is_test_file(rel_path) for p in self.projects.values() if p.root == owner.root
-        )
+        return any(p.is_test_file(rel_path) for p in self.projects.values() if p.root == owner.root)
 
     def is_generated(self, rel_path: str) -> bool:
         """R7.7 — generated output is excluded from authorship accounting."""
