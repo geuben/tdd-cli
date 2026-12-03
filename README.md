@@ -570,7 +570,7 @@ and is never reclassified as a pin.
 |---|---|
 | `tdd docs [topic]` | print the documentation shipped with this version; no network |
 | `tdd init [--skill claude-code [--update-skill]]` / `tdd doctor [--all]` | scaffold config (and the agent harness); environment preflight: failing checks only; `--all` lists every check |
-| `tdd plan register <path>` | parse and hash the contract |
+| `tdd plan register <path>` | parse and hash the contract; refuse a declared target or a `tdd blocker` kind that can never be accepted |
 | `tdd plan paths <path>` | resolve a plan's test ids to repository file paths |
 | `tdd run start --plan <path>` | capture baselines, resolve executor, open cycle 1 |
 | `tdd status` | position and `next_action`; safe any time |

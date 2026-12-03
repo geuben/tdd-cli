@@ -11,6 +11,7 @@ from pathlib import Path
 
 from tddcli import config as config_mod
 from tddcli import contract
+from tddcli.blocker_lint import lint_text
 
 EXAMPLE = Path(__file__).parent.parent / "examples" / "plan.md"
 
@@ -67,3 +68,7 @@ def test_example_plan_exercises_the_full_vocabulary(tmp_path):
 
 def test_example_plan_requires_the_annotation_it_documents(tmp_path):
     assert _parsed(tmp_path).annotation_keys == ["legacy_discount_rule_kept"]
+
+
+def test_example_plan_names_only_blocker_kinds_tdd_accepts():
+    assert lint_text(EXAMPLE.read_text()) == []
