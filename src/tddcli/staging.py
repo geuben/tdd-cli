@@ -67,7 +67,6 @@ def classify(
     ignored: set[str] | None = None,
 ) -> Classification:
     out = Classification()
-    stub_set = set(declared.stub_expected) if declared else set()
     roots = {config.project(p).root for p in cycle_projects}
     files_set = {f for p in (declared.files if declared else []) for f in path_forms(p, roots)}
     stub_forms = {
@@ -100,7 +99,7 @@ def classify(
             continue
         if owner.is_test_file(rel):
             out.tests.append(rel)
-        elif rel in stub_set or owner.relative_to_root(rel) in stub_set:
+        elif rel in stub_forms:
             out.stubs.append(rel)
         else:
             out.implementation.append(rel)
