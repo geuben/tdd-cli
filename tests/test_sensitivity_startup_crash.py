@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import tddcli.adapters.base as adapters_base
 from conftest import git, run_cli, write_plan
+from tddcli import adapters
+from tddcli import config as config_mod
 
 PLAN = """---
 cycles:
@@ -29,6 +32,11 @@ CALC_WORKING = "def add(a, b):\n    return a + b\n"
 CALC_STARTUP_CRASH = 'raise RuntimeError("settings rejected: mutated default")\n'
 TARGET = "backend::tests/test_add.py::test_add_two_numbers"
 STARTUP_ERROR = "RuntimeError: settings rejected: mutated default"
+STARTUP_TRACEBACK = (
+    "ImportError while loading conftest '/x/backend/tests/conftest.py'.\n"
+    "    raise RuntimeError('settings rejected: mutated default')  # " + "x" * 600 + "\n"
+    "E   RuntimeError: settings rejected: mutated default\n"
+)
 
 
 def _start(repo):
@@ -63,3 +71,21 @@ def test_a_mutation_that_stops_the_suite_starting_bites(repo):
         checked["result"]["outcomes"],
         STARTUP_ERROR in checked["result"].get("observed_failure", ""),
     ) == (True, {TARGET: "not_collected"}, True)
+
+
+def test_a_pytest_run_with_no_report_keeps_the_end_of_its_output(tmp_path, monkeypatch):
+    (tmp_path / "tdd.toml").write_text(
+        """[project.backend]
+root       = "backend"
+adapter    = "pytest"
+test_paths = ["tests/"]
+"""
+    )
+    adapter = adapters.build(config_mod.load(tmp_path).project("backend"), tmp_path)
+
+    def fake(command, cwd, timeout=1800, extra_env=None, label=None):
+        return 4, "", STARTUP_TRACEBACK
+
+    monkeypatch.setattr(adapters_base, "run_command", fake)
+    verdict = adapter.run(TARGET, target_only=True)
+    assert "E   RuntimeError: settings rejected: mutated default" in (verdict.error or "")
