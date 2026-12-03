@@ -1611,13 +1611,6 @@ def cmd_sensitivity(args) -> Envelope:
         # A mutation that breaks collection also proves the test depends on the code.
         bites = bool(outcomes) and all(o in (FAILED, NOT_COLLECTED) for o in outcomes.values())
         evidence = next((v.target_evidence for v in verdicts if v.target_evidence), "")
-        ledger.record_sensitivity_mutation(
-            cycle["id"],
-            open_check["id"],
-            mutation_diff=gitutil.diff_text(worktree)[:20000],
-            observed_failure=failure_text[:4000],
-            evidence_line=evidence,
-        )
         if not bites:
             return Envelope(
                 ok=False,
@@ -1629,6 +1622,13 @@ def cmd_sensitivity(args) -> Envelope:
                     "Strengthen the mutation or the assertion, then check again.",
                 ),
             )
+        ledger.record_sensitivity_mutation(
+            cycle["id"],
+            open_check["id"],
+            mutation_diff=gitutil.diff_text(worktree)[:20000],
+            observed_failure=failure_text[:4000],
+            evidence_line=evidence,
+        )
         return Envelope(
             run={"id": run["id"], "cycle": cycle["ordinal"]},
             result={"outcomes": outcomes, "observed_failure": failure_text[:800]},
@@ -1653,6 +1653,20 @@ def cmd_sensitivity(args) -> Envelope:
                 Verb.RESOLVE_BLOCKER,
                 "The working tree does not match the pre-mutation state. Restore it by"
                 " hand before continuing.",
+            ),
+        )
+    completed = ledger.completed_sensitivity(cycle["id"])
+    if completed is None or completed["id"] != open_check["id"]:
+        return Envelope(
+            ok=False,
+            error="no sensitivity check made the target fail — nothing is verified",
+            run={"id": run["id"], "cycle": cycle["ordinal"]},
+            result={"restored": to_restore, "restored_ok": True},
+            next_action=NextAction(
+                Verb.RUN_SENSITIVITY_CHECK,
+                "Restored. No check made the target fail, so this cycle still needs a verified"
+                " sensitivity check: `tdd sensitivity begin`, mutate the behaviour under test,"
+                " `tdd sensitivity check`, then `tdd sensitivity end`.",
             ),
         )
     return Envelope(
