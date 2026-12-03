@@ -29,6 +29,13 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **vitest suite runs are timed** (#302). The vitest adapter read a top-level `duration`
+  that vitest's JSON report does not have, so it recorded every suite run as 0 ms.
+  `tdd metrics` then left vitest time out of `time.suite_s`, `suite_share`, `by_phase`,
+  `by_project` and each cycle's `suite_s`, the friction log's `## Time` section showed
+  0% suite time for vitest projects, and `tdd doctor`'s timeout check never saw a vitest
+  run. Each run now records the span vitest reports, from its `startTime` to the last
+  file's `endTime`.
 - **Split mode's late baseline probe is readable by the runner** (#274). A close sweep that
   reached a project with no baseline, and `tdd resume --unblock --accept-failures`, failed with
   `worktree_unreadable`: the probe worktree was a mode-700 directory in the agent's
