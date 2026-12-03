@@ -61,6 +61,7 @@ def classify(
 ) -> Classification:
     out = Classification()
     stub_set = set(declared.stub_expected) if declared else set()
+    files_set = set(declared.files) if declared else set()
     roots = {config.project(p).root for p in cycle_projects}
 
     for rel in sorted(changed):
@@ -79,7 +80,11 @@ def classify(
             continue
         owner = config.owning_project(rel)
         if owner is None or owner.root not in roots:
-            out.outside.append(rel)
+            # a cycle's `files` may name a path outside its roots: that is its implementation
+            if rel in files_set:
+                out.implementation.append(rel)
+            else:
+                out.outside.append(rel)
             continue
         if owner.is_test_file(rel):
             out.tests.append(rel)

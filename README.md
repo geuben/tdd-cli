@@ -270,8 +270,10 @@ touch outside any registered project root (cross-project ripples, companion docu
 Paths are hash-frozen with the plan blob like all other front-matter. A changed path that
 matches the list is classified as *declared* — no `undeclared_file_touched` event fires —
 and is staged into the GREEN/REFACTOR phase commit alongside the cycle's own files. A path
-not on the list still fires `undeclared_file_touched` exactly as today. This is a
-plan-level list only; per-cycle overrides are a planned follow-up.
+not on the list still fires `undeclared_file_touched` exactly as today. A cycle can also
+declare a path outside its own project roots, under another project or under none, in its
+`files`. That path is the cycle's implementation: it is staged in the GREEN and REFACTOR
+commits and fires no `undeclared_file_touched`.
 
 `reference_paths` — a plan-level list of repo-root-relative paths the run must not write:
 golden or reference files produced independently of the code under test, which a test
