@@ -387,6 +387,44 @@ def test_per_file_failed_file_recorded_on_read_error(tmp_path, monkeypatch):
     assert any("Broken.swift" in k for k in collection.failed_files)
 
 
+def _scan(tmp_path: Path, sources: dict[str, str]) -> tuple[set[str], dict[str, list[str]]]:
+    """The source scan's two results, collection fallback and id-to-file map (#281)."""
+    adapter = make_adapter(tmp_path)
+    for rel, text in sources.items():
+        write_swift(tmp_path / "native-ios" / rel, text)
+    with patch.object(type(adapter), "_enumerate_tests", return_value=None):
+        collected = adapter.collect().tests
+    return collected, adapter.scan_target_paths()
+
+
+EXTENSION_SOURCES = {
+    "AppTests/OrderTests.swift": """\
+import XCTest
+
+final class OrderTests: XCTestCase {
+    func testOrderTotals() {}
+}
+
+extension OrderTests {
+    func testOrderDiscounts() {}
+}
+""",
+}
+
+
+def test_the_scan_gives_a_class_the_tests_of_its_extension(tmp_path):
+    assert _scan(tmp_path, EXTENSION_SOURCES) == (
+        {
+            "native-ios::AppTests/OrderTests/testOrderTotals",
+            "native-ios::AppTests/OrderTests/testOrderDiscounts",
+        },
+        {
+            "AppTests/OrderTests/testOrderTotals": ["AppTests/OrderTests.swift"],
+            "AppTests/OrderTests/testOrderDiscounts": ["AppTests/OrderTests.swift"],
+        },
+    )
+
+
 # ---------------------------------------------------------------------------
 # Doctor gate — collectable()
 # ---------------------------------------------------------------------------
