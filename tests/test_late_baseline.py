@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
+import stat
+from pathlib import Path
 
 from conftest import run_cli, write_plan
-from tddcli import gitutil
+from tddcli import actor, gitutil
+from tddcli.actor import SudoActor
 from tddcli.ledger import Ledger
 from test_baseline_integrity import BACKEND_ONLY_PLAN, PLAN, TEST_ADD
 
@@ -69,6 +73,35 @@ def test_temporary_worktree_checks_out_the_sha_and_is_removed_on_exit(repo):
     with gitutil.temporary_worktree(repo, first) as tmp:
         inside = gitutil.head(tmp)
     assert (inside, tmp.exists()) == (first, False)
+
+
+def _agent_tmpdir(tmp_path):
+    """Stands in for the agent's own `TMPDIR`: macOS's `/var/folders/...`, `pam_tmpdir`'s."""
+    agent_tmp = tmp_path / "agent-tmp"
+    agent_tmp.mkdir()
+    agent_tmp.chmod(0o700)
+    return agent_tmp
+
+
+def test_a_split_mode_probe_worktree_is_made_under_tmp_readable_by_the_runner(
+    repo, tmp_path, sudo_shim
+):
+    agent_tmp = _agent_tmpdir(tmp_path)
+    sha = gitutil.head(repo)
+    found = []
+    for umask in (0o022, 0o027, 0o002):
+        actor.install(
+            SudoActor(
+                sudo=str(sudo_shim.path),
+                agent="agent-x",
+                env={**os.environ, "TMPDIR": str(agent_tmp)},
+                umask=umask,
+            )
+        )
+        with gitutil.temporary_worktree(repo, sha, link_ignored_under=["backend"]) as tmp:
+            found.append((tmp.parent, stat.S_IMODE(tmp.stat().st_mode)))
+
+    assert found == [(Path("/tmp"), 0o755), (Path("/tmp"), 0o750), (Path("/tmp"), 0o755)]
 
 
 def test_run_start_records_the_start_sha_on_the_run_row(repo):
