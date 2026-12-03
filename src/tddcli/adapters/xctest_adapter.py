@@ -16,9 +16,10 @@ then observe an assertion failure; the compile error is *not* the RED.
 `xcodebuild test` does not print `** BUILD FAILED **` when the build fails: it
 prints the compiler's `error:` lines, `Testing cancelled because the build
 failed.` and `** TEST FAILED **`. So any run that exits non-zero without running
-a test case is `not_collected`, its `error:` lines the failure; a run without a
-target sets `error`. A run that exits 0 without one leaves the target
-`not_found` (adoption, R8.9).
+a test case is `not_collected`, its `error:` lines the failure, or, with none
+(a simulator that fails its launch preflight), the command, its exit code and
+its output; a run without a target sets `error`. A run that exits 0 without one
+leaves the target `not_found` (adoption, R8.9).
 
 Collection strategy (R10.3):
   Batch — `xcodebuild test -enumerate-tests` (Xcode 16+), parsing
@@ -60,6 +61,7 @@ from .base import (
     GateResult,
     Verdict,
     clip_failure,
+    command_failure,
     run_command,
 )
 
@@ -271,12 +273,12 @@ class XCTestAdapter(Adapter):
         combined = out + "\n" + err
 
         if _BUILD_FAILED_RE.search(combined) or (code != 0 and not _CASE_RE.search(combined)):
-            build_errors = self._build_errors(combined)
+            reason = self._build_errors(combined) or command_failure(cmd, code, combined)
             if target is not None:
                 verdict.target_outcome = NOT_COLLECTED
-                verdict.target_failure = clip_failure(build_errors)
+                verdict.target_failure = clip_failure(reason)
             else:
-                verdict.error = clip_failure(build_errors)
+                verdict.error = clip_failure(reason)
             return verdict
 
         for m in _CASE_RE.finditer(combined):

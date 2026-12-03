@@ -29,7 +29,9 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   `create_stub`, with the compiler's `error:` lines in `result.failure`. A run without a
   target sets them as its `error`, so `run start` refuses a broken build with
   `reason: "baseline_unreadable"` and the compiler's lines, where it used to refuse it as
-  a baseline that executed no tests, without saying why.
+  a baseline that executed no tests, without saying why. When no `error:` line explains it,
+  such as a simulator that fails its launch preflight, the failure is the command, its exit
+  code and its output.
 - **Split mode's late baseline probe is readable by the runner** (#274). A close sweep that
   reached a project with no baseline, and `tdd resume --unblock --accept-failures`, failed with
   `worktree_unreadable`: the probe worktree was a mode-700 directory in the agent's

@@ -481,7 +481,10 @@ prefers `xcodebuild test -enumerate-tests` (Xcode 16+) and falls back to greppin
 `class Foo: XCTestCase` / `func testBar()` out of the Swift sources under `test_paths`,
 deriving the bundle name from `-scheme`. As with gradle, a *build* failure maps to
 `not_collected` rather than `failed`, so a stub referencing a missing symbol is not
-mistaken for RED.
+mistaken for RED. So is any run that exits non-zero before a test case runs, which is how
+`xcodebuild test` reports a failed build: the failure is the compiler's `error:` lines, or,
+when there are none (a simulator that fails its launch preflight), the command, its exit
+code and its output.
 
 `test_command` is required here — the adapter cannot guess the scheme, destination, or
 derived-data path. It appends `-only-testing:` for targeted runs and `-enumerate-tests`
