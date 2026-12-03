@@ -121,3 +121,28 @@ def test_a_cycle_files_path_matches_as_written_or_under_a_cycle_root(tmp_path):
         ["api/handler.py", "notes/plan.md", "web/scripts/lib.sh"],
         ["api/other.py"],
     )
+
+
+def test_a_stub_expected_path_under_another_project_root_is_committed_at_red(repo):
+    _add_web(repo)
+    _start(
+        repo,
+        """---
+cycles:
+  - n: 1
+    project: backend
+    title: "adding two numbers"
+    test: "tests/test_add.py::test_add_two_numbers"
+    stub_expected: ["app/calc.py", "web/lib.sh"]
+---
+
+# Plan
+""",
+    )
+    (repo / "web" / "lib.sh").write_text("echo stub\n")
+    red = _red(repo)
+
+    assert (red["result"].get("staged"), _undeclared(repo)) == (
+        ["backend/app/calc.py", "backend/tests/test_add.py", "web/lib.sh"],
+        0,
+    )
