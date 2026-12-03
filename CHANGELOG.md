@@ -62,7 +62,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   under it, `events/01J9ZK.yaml`, was flagged `undeclared_file_touched`, left out of the
   phase commit, and blocked the run when it closed. An entry now covers the path it names
   and every path under it, as an artifact's `path` does, so a plan can declare files
-  whose names exist only after the cycle runs by their directory.
+  whose names exist only after the cycle runs by their directory. Entries are normalised
+  first: `events/` and `./events` are `events`, and `./docs/x.md` matches `docs/x.md`.
 
 ## [0.19.0] - 2026-11-08
 

@@ -272,8 +272,10 @@ matches the list is classified as *declared* — no `undeclared_file_touched` ev
 and is staged into the GREEN/REFACTOR phase commit alongside the cycle's own files. An entry
 covers the path it names and every path under it, the way an artifact's `path` does: `events`
 covers `events/01J9ZK.yaml`. So files whose names exist only after the cycle runs are
-declared by their directory. A path not on the list still fires `undeclared_file_touched`
-exactly as today. This is a plan-level list only; per-cycle overrides are a planned follow-up.
+declared by their directory. Entries are normalised first, so `events/` and `./events` are
+`events`, and `./docs/x.md` is `docs/x.md`. `events` does not cover `events2/a.yaml`. A path
+not on the list still fires `undeclared_file_touched` exactly as today. This is a
+plan-level list only; per-cycle overrides are a planned follow-up.
 
 `reference_paths` — a plan-level list of repo-root-relative paths the run must not write:
 golden or reference files produced independently of the code under test, which a test

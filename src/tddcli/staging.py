@@ -9,6 +9,7 @@ RED — detected exactly, in every language, without parsing a line of source.
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -53,7 +54,7 @@ class Classification:
 
 def covered_by_ancillary(rel: str, ancillary: Iterable[str]) -> bool:
     """True when an `ancillary_files` entry names `rel` or a directory above it (#283)."""
-    return any(rel == entry or rel.startswith(entry + "/") for entry in ancillary)
+    return any(rel == p or rel.startswith(p + "/") for p in map(os.path.normpath, ancillary))
 
 
 def classify(
