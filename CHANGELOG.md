@@ -38,6 +38,11 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   ledger records for the commit, name both paths of a rename. A path with a space or a
   non-ASCII character is no longer C-quoted. It used to be taken for a path outside every
   project, flagged `undeclared_file_touched` and left out of the commit.
+- **A sensitivity check counts only when its mutation made the target fail** (#272).
+  `advance` used to leave `SENSITIVITY_REQUIRED` after any `tdd sensitivity end` whose
+  restore was byte-identical. So `begin` then `end`, with no `check` in between, closed a
+  pin cycle, or a cycle that passed on arrival, as "Sensitivity verified". It now needs a
+  `check` that made the target fail.
 
 ## [0.19.0] - 2026-11-08
 

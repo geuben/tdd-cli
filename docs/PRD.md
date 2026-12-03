@@ -650,7 +650,9 @@ For the passed-on-arrival case, which occurred in 4 of 8 executed cycles in the 
 | `tdd sensitivity end` | `git checkout --` the mutated tracked paths, then assert the resulting `git diff` is byte-identical to the reference; emit `restore_mismatch` on any difference |
 
 - **R8.4** A cycle that passed on arrival cannot reach `CLOSED` without a completed sensitivity
-  check or an explicit annotated waiver.
+  check or an explicit annotated waiver. A sensitivity check is completed only when a
+  `tdd sensitivity check` between its `begin` and its `end` made the target fail, and its `end`
+  verified the restore. `begin` then `end` alone completes nothing (#272).
 - **R8.5** The reference state is a recorded diff, not a stash. At a passed-on-arrival the RED test
   is written but uncommitted, so the tree is legitimately dirty; restoration must return to *that*
   state, never to HEAD, and must never touch the uncommitted test.
