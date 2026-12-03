@@ -248,8 +248,6 @@ def temporary_worktree(
                     continue
                 src = root_path / rel
                 dst = tmp_dir / root / rel
-                if dst.exists() or dst.is_symlink():
-                    continue
                 try:
                     actor.current().link(src, dst)
                 except OSError:
