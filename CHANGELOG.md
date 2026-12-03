@@ -12,8 +12,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   names a `tdd blocker --kind` that `tdd blocker` rejects (`environment`, say) is refused with
   `reason: "blocker_kind_lint"`, `findings` (`line`, `kind`, `text`) and `valid_kinds`. Each
   `|`-separated alternative, bare or in `<a|b>`, is checked; `<kind>`, `--kind --detail` and
-  `...` are placeholders. `examples/plan.md` and the `tdd-handoff` template now name only
-  accepted kinds.
+  `...` are placeholders. `tdd run start` does the same, reading the plan as committed at
+  HEAD. `examples/plan.md` and the `tdd-handoff` template now name only accepted kinds.
 
 ### Changed
 
