@@ -1013,8 +1013,9 @@ Adapter.typecheck(project)               -> GateResult
   matching tests were found. xctest reads every Swift file under `test_paths` before deciding: a
   test class is one whose superclass chain, followed through the classes those files declare,
   reaches a class named `…XCTestCase`, and its tests are the `func test…(` methods declared
-  directly in its body or in an `extension` of it, in any of those files. Its collection fallback
-  lists the same ids (#281). The base `Adapter` returns `None`; only adapters that scan sources
+  directly in its body or in an `extension` of it, in any of those files. A test class also has the test
+  methods it inherits. An inherited id maps to the file of the nearest class in the chain that
+  declares the method. Its collection fallback lists the same ids (#281). The base `Adapter` returns `None`; only adapters that scan sources
   override this hook.
 - **R10.7** `collectable()` is a single **whole-suite** `--collect-only` (pytest) / `vitest list`
   (vitest) probe used only by `tdd doctor` (§8.1, issues #3/#5). `collect()` now opens with the

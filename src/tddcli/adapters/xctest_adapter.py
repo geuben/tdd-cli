@@ -20,7 +20,7 @@ Collection strategy (R10.3):
   Source-scan fallback — read every Swift file under `test_paths`, then keep
            each class whose superclass chain reaches `XCTestCase` through the
            classes those files declare, with the `func testBar()` methods in
-           its body or its extensions.  The bundle name comes from `-scheme` in
+           its body, its extensions, or the classes it inherits from.  The bundle name comes from `-scheme` in
            `test_command`.  One unreadable file is recorded against itself and
            cannot destroy the rest of the set.
 
@@ -159,22 +159,23 @@ def _parse_swift(text: str) -> tuple[dict[str, str | None], dict[str, list[str]]
     return classes, methods
 
 
-def _is_test_class(name: str, classes: dict[str, str | None]) -> bool:
-    """Whether `name`'s superclass chain, through `classes`, reaches a root.
+def _test_class_chain(name: str, classes: dict[str, str | None]) -> list[str] | None:
+    """`name` and its declared ancestors, nearest first, if the chain reaches a root.
 
-    A superclass that is neither a root nor declared ends the chain, and so
-    does a cycle (`class A: B`, `class B: A`), which a mid-edit tree can hold.
+    Returns None when it does not: a superclass that is neither a root nor
+    declared ends the chain, and so does a cycle (`class A: B`, `class B: A`),
+    which a mid-edit tree can hold.
     """
-    seen: set[str] = set()
-    while name in classes and name not in seen:
-        seen.add(name)
+    chain: list[str] = []
+    while name in classes and name not in chain:
+        chain.append(name)
         superclass = classes[name]
         if superclass is None:
-            return False
+            return None
         if _ROOT_RE.fullmatch(superclass):
-            return True
+            return chain
         name = superclass
-    return False
+    return None
 
 
 def _id_from_run_match(m: re.Match) -> str:
@@ -282,7 +283,9 @@ class XCTestAdapter(Adapter):
         Reads every file once, then keeps each class whose superclass chain
         reaches a root (`…XCTestCase`) through classes declared in those files.
         A class's tests are the `func testBar()` methods in its body or in an
-        `extension` of it, in any file.  Returns the map from native id to the
+        `extension` of it, in any file, and those it inherits, as xcodebuild
+        runs them; an inherited id maps to the file of the nearest class in
+        the chain that declares the method.  Returns the map from native id to the
         project-root-relative files declaring it, and the files that could not
         be read (each recorded against itself alone).  The batch path is
         authoritative; this is a fallback.
@@ -305,12 +308,21 @@ class XCTestAdapter(Adapter):
         bundle = self._bundle_from_test_command()
         targets: dict[str, list[str]] = {}
         for class_ in classes:
-            if not _is_test_class(class_, classes):
+            chain = _test_class_chain(class_, classes)
+            if chain is None:
                 continue
-            for method, rel in declared.get(class_, []):
-                files = targets.setdefault(f"{bundle}/{class_}/{method}", [])
-                if rel not in files:
-                    files.append(rel)
+            # Each method maps to the nearest class in the chain that declares it.
+            nearest: dict[str, list[str]] = {}
+            for ancestor in chain:
+                own: dict[str, list[str]] = {}
+                for method, rel in declared.get(ancestor, []):
+                    files = own.setdefault(method, [])
+                    if rel not in files:
+                        files.append(rel)
+                for method, files in own.items():
+                    nearest.setdefault(method, files)
+            for method, files in nearest.items():
+                targets[f"{bundle}/{class_}/{method}"] = files
         return targets, unreadable
 
     def scan_target_paths(self) -> dict[str, list[str]]:

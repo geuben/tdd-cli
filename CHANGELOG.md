@@ -63,6 +63,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   out of the baseline, never rerun as untouched failures, and reported
   `not_found_in_sources` by `tdd plan paths`. A class now counts when its superclass chain
   reaches `XCTestCase` through classes declared in any file under `test_paths`.
+  A subclass also lists the test methods it inherits, as `xcodebuild` runs them. Each maps
+  to the file that declares it.
 
 ## [0.19.0] - 2026-11-08
 
