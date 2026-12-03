@@ -56,6 +56,10 @@ def test_a_red_on_a_dirty_tree_names_the_paths_its_commit_left_out(repo):
     git(repo, "add", ".gitignore")
     git(repo, "add", "-f", ".gradle/8.0/checksums.lock")
     git(repo, "commit", "-q", "-m", "a tracked file the ignore rules match")
+    (repo / "docs").mkdir()
+    (repo / "docs" / "companion.md").write_text("c\n")
+    git(repo, "add", "docs/companion.md")
+    git(repo, "commit", "-q", "-m", "an ancillary file already at HEAD")
 
     plan = write_plan(repo, PLAN)
     assert run_cli(repo, "plan", "register", plan)["ok"]
@@ -78,8 +82,7 @@ def test_a_red_on_a_dirty_tree_names_the_paths_its_commit_left_out(repo):
     )
     (repo / "backend" / "app" / "helper.py").write_text("X = 1\n")
     (repo / "notes.md").write_text("scratch notes\n")
-    (repo / "docs").mkdir(exist_ok=True)
-    (repo / "docs" / "companion.md").write_text("c\n")
+    (repo / "docs" / "companion.md").write_text("c2\n")
     lock.write_text("v2\n")
     run_cli(repo, "advance")
 

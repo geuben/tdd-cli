@@ -5,10 +5,13 @@ them (#275): a cycle's `files` at GREEN, its `stub_expected` at RED, and a new
 
 from __future__ import annotations
 
+import json
+
 from conftest import git, run_cli, write_plan
 from tddcli import config as config_mod
-from tddcli import staging
+from tddcli import gitutil, staging
 from tddcli.contract import DeclaredCycle
+from tddcli.ledger import Ledger
 
 WEB = (
     "\n[project.web]\n"
@@ -54,6 +57,11 @@ def _red(repo):
 def _undeclared(repo):
     metrics = run_cli(repo, "metrics")["result"]["runs"][0]
     return metrics["integrity_events"].get("undeclared_file_touched", 0)
+
+
+def _details(repo, kind):
+    run_id = run_cli(repo, "metrics")["result"]["runs"][0]["run"]
+    return [json.loads(d) for d in Ledger(gitutil.repo_identity(repo)).event_details(run_id, kind)]
 
 
 def test_a_files_path_under_another_project_root_is_committed_at_green(repo):
@@ -145,4 +153,32 @@ cycles:
     assert (red["result"].get("staged"), _undeclared(repo)) == (
         ["backend/app/calc.py", "backend/tests/test_add.py", "web/lib.sh"],
         0,
+    )
+
+
+def test_a_new_ancillary_path_joins_the_red_commit(repo):
+    _commit(repo, "docs/companion.md", "c\n")
+    _start(
+        repo,
+        """---
+ancillary_files: ["fixtures/shared/vector.json", "docs/companion.md"]
+cycles:
+  - n: 1
+    project: backend
+    title: "adding two numbers"
+    test: "tests/test_add.py::test_add_two_numbers"
+    stub_expected: ["app/calc.py"]
+---
+
+# Plan
+""",
+    )
+    (repo / "fixtures" / "shared").mkdir(parents=True)
+    (repo / "fixtures" / "shared" / "vector.json").write_text("[2, 3, 5]\n")
+    (repo / "docs" / "companion.md").write_text("c2\n")
+    red = _red(repo)
+
+    assert (red["result"].get("staged"), _details(repo, "red_on_dirty_tree")) == (
+        ["backend/app/calc.py", "backend/tests/test_add.py", "fixtures/shared/vector.json"],
+        [["docs/companion.md"]],
     )
