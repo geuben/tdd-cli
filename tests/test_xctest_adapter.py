@@ -480,6 +480,66 @@ def test_the_scan_gives_each_class_only_the_tests_in_its_body(tmp_path):
     )
 
 
+SUBCLASS_SOURCES = {
+    "AppTests/Support/StoreTestCase.swift": """\
+import XCTest
+
+class StoreTestCase: XCTestCase {
+    override func setUp() {
+        super.setUp()
+    }
+}
+
+class IntegrationTestCase: StoreTestCase {}
+""",
+    "AppTests/OrderTests.swift": """\
+final class OrderTests: StoreTestCase {
+    func testOrderTotals() {}
+}
+""",
+    "AppTests/OrderTests+Refunds.swift": """\
+extension OrderTests {
+    func testRefundsOrder() {}
+}
+""",
+    "AppTests/CheckoutTests.swift": """\
+final class CheckoutTests: IntegrationTestCase, CheckoutAsserting {
+    func testChargesCard() {}
+}
+""",
+    "AppTests/Support/Fixtures.swift": """\
+import Foundation
+
+class FixtureBuilder: NSObject {}
+
+class OrderFixtureBuilder: FixtureBuilder {
+    func testOrder() {}
+}
+
+class LoopA: LoopB {}
+
+class LoopB: LoopA {
+    func testNever() {}
+}
+""",
+}
+
+
+def test_the_scan_finds_subclasses_of_a_base_in_another_file(tmp_path):
+    assert _scan(tmp_path, SUBCLASS_SOURCES) == (
+        {
+            "native-ios::AppTests/OrderTests/testOrderTotals",
+            "native-ios::AppTests/OrderTests/testRefundsOrder",
+            "native-ios::AppTests/CheckoutTests/testChargesCard",
+        },
+        {
+            "AppTests/OrderTests/testOrderTotals": ["AppTests/OrderTests.swift"],
+            "AppTests/OrderTests/testRefundsOrder": ["AppTests/OrderTests+Refunds.swift"],
+            "AppTests/CheckoutTests/testChargesCard": ["AppTests/CheckoutTests.swift"],
+        },
+    )
+
+
 # ---------------------------------------------------------------------------
 # Doctor gate — collectable()
 # ---------------------------------------------------------------------------
