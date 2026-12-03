@@ -52,3 +52,14 @@ def test_a_suite_that_never_reported_is_not_called_pins_nothing(repo):
     _start(repo)
     checked = _check_under_startup_crash(repo)
     assert "ImportError while loading conftest" in checked["error"]
+
+
+def test_a_mutation_that_stops_the_suite_starting_bites(repo):
+    _start(repo)
+    assert run_cli(repo, "advance")["run"]["phase"] == "SENSITIVITY_REQUIRED"
+    checked = _check_under_startup_crash(repo)
+    assert (
+        checked["ok"],
+        checked["result"]["outcomes"],
+        STARTUP_ERROR in checked["result"].get("observed_failure", ""),
+    ) == (True, {TARGET: "not_collected"}, True)
