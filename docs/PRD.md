@@ -869,7 +869,7 @@ The CLI stages; it never delegates staging to the agent, and it never runs `git 
   - **RED commit** — files matching the project's declared `test_paths`, plus files the cycle
     declared under `stub_expected`, inside its project roots or not (#275). It also takes any
     `ancillary_files` path absent from `HEAD`, such as a fixture the test reads. An ancillary
-    path already at `HEAD` waits for GREEN.
+    path already at `HEAD` waits for GREEN. The PIN commit takes the same new ancillary paths.
   - **GREEN commit** — all other modified files within the cycle's project roots, since the RED
     commit, plus any path the cycle's `files` names outside them (#275). A declared path
     matches as written from the repository root or from one of the cycle's project roots.

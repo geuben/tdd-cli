@@ -271,7 +271,7 @@ Paths are hash-frozen with the plan blob like all other front-matter. A changed 
 matches the list is classified as *declared* — no `undeclared_file_touched` event fires —
 and is staged into the GREEN and REFACTOR commits alongside the cycle's own files. A
 declared path absent from `HEAD`, such as a fixture the RED test reads, is also staged into
-the RED commit, so that commit reproduces its recorded failure. A path not on the list
+the RED or PIN commit, so that commit reproduces its recorded failure. A path not on the list
 still fires `undeclared_file_touched` exactly as today. A cycle can also declare a path
 outside its own project roots, under another project or under none, in its `files`. That
 path is the cycle's implementation: it is staged in the GREEN and REFACTOR commits and

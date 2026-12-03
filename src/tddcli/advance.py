@@ -144,7 +144,11 @@ def _stage_and_commit(
                 "undeclared_file_touched",
                 _detail,
             )
-    new_ancillary = _new_ancillary(engine, classification.ancillary) if phase == staging.RED else []
+    new_ancillary = (
+        _new_ancillary(engine, classification.ancillary)
+        if phase in (staging.RED, staging.PIN)
+        else []
+    )
     paths = staging.paths_for_phase(phase, classification, new_ancillary=new_ancillary)
     if phase == staging.RED:
         # The RED verdict ran on this tree; name what its commit leaves out (#234).

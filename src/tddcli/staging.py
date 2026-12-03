@@ -113,7 +113,7 @@ def paths_for_phase(
         # an ancillary path absent from HEAD is what the test reads, not implementation (#275)
         return sorted(classification.tests + classification.stubs + list(new_ancillary))
     if phase == PIN:
-        return sorted(classification.tests)
+        return sorted(classification.tests + list(new_ancillary))
     # GREEN and REFACTOR take everything authored inside the cycle's projects.
     return sorted(
         classification.tests
