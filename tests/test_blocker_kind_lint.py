@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 from conftest import run_cli, write_plan
 from tddcli.blocker_lint import lint_text
 from tddcli.cli import BLOCKER_KINDS
+
+HANDOFF_SKILL = Path(__file__).parent.parent / "examples" / "skills" / "tdd-handoff" / "SKILL.md"
 
 PLAN = """---
 cycles:
@@ -66,3 +71,9 @@ def test_register_refuses_a_plan_naming_an_unknown_blocker_kind(repo):
 
 def test_lint_text_checks_every_spelling_of_a_blocker_kind():
     assert {line: [f["kind"] for f in lint_text(line)] for line in SPELLINGS} == SPELLINGS
+
+
+def test_handoff_skill_lists_exactly_the_blocker_kinds_tdd_accepts():
+    text = " ".join(HANDOFF_SKILL.read_text().split())
+    listed = re.search(r"`tdd blocker` accepts only (.*?)\)", text)
+    assert set(re.findall(r"`([a-z_]+)`", listed.group(1) if listed else "")) == BLOCKER_KINDS
