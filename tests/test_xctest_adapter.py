@@ -572,7 +572,9 @@ def test_a_subclass_lists_the_tests_it_inherits(tmp_path):
         },
         {
             "AppTests/ContractTestCase/testRoundTrips": ["AppTests/Support/ContractTestCase.swift"],
-            "AppTests/JSONContractTests/testRoundTrips": ["AppTests/Support/ContractTestCase.swift"],
+            "AppTests/JSONContractTests/testRoundTrips": [
+                "AppTests/Support/ContractTestCase.swift"
+            ],
             "AppTests/JSONContractTests/testRejectsTrailingComma": [
                 "AppTests/JSONContractTests.swift"
             ],
