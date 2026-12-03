@@ -711,6 +711,19 @@ def cmd_doctor(args) -> Envelope:
     )
 
 
+def _blocker_kind_refusal(plan_text: str) -> Envelope | None:
+    """R7.10b — refuse a plan whose text names a `tdd blocker` kind that is never accepted."""
+    findings = blocker_lint_mod.lint_text(plan_text)
+    if not findings:
+        return None
+    return failure(
+        "plan names blocker kinds that `tdd blocker` refuses",
+        reason="blocker_kind_lint",
+        findings=findings,
+        valid_kinds=sorted(BLOCKER_KINDS),
+    )
+
+
 def cmd_plan_register(args) -> Envelope:
     worktree, repo = _locate()
     cfg = config_mod.load(worktree)
@@ -737,14 +750,9 @@ def cmd_plan_register(args) -> Envelope:
                 reason="target_lint",
                 findings=lint_findings,
             )
-        kind_findings = blocker_lint_mod.lint_text(gitutil.show_at_head(worktree, rel))
-        if kind_findings:
-            return failure(
-                "plan names blocker kinds that `tdd blocker` refuses",
-                reason="blocker_kind_lint",
-                findings=kind_findings,
-                valid_kinds=sorted(BLOCKER_KINDS),
-            )
+        refusal = _blocker_kind_refusal(gitutil.show_at_head(worktree, rel))
+        if refusal:
+            return refusal
 
     existing = ledger.contract_by_blob(rel, parsed.blob_sha)
     if existing:
@@ -994,6 +1002,14 @@ def cmd_run_start(args) -> Envelope:
                 reason="target_lint",
                 findings=lint_findings,
             )
+        # The plan as committed at HEAD is the copy the executor follows (R7.10b).
+        try:
+            plan_text = gitutil.show_at_head(worktree, rel)
+        except gitutil.GitError:
+            plan_text = ""
+        refusal = _blocker_kind_refusal(plan_text)
+        if refusal:
+            return refusal
 
     if declared_cycles and not args.baseline_all:
         declared_names = [p for c in declared_cycles for p in c.projects]
