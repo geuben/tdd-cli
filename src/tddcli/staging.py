@@ -9,6 +9,7 @@ RED — detected exactly, in every language, without parsing a line of source.
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -61,8 +62,10 @@ def classify(
 ) -> Classification:
     out = Classification()
     stub_set = set(declared.stub_expected) if declared else set()
-    files_set = set(declared.files) if declared else set()
     roots = {config.project(p).root for p in cycle_projects}
+    files_set: set[str] = set()
+    for p in declared.files if declared else []:
+        files_set |= {os.path.normpath(p)} | {os.path.normpath(os.path.join(r, p)) for r in roots}
 
     for rel in sorted(changed):
         # build output is never authored, whether or not git tracks it (#98)

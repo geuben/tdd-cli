@@ -24,6 +24,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   `files` names outside the cycle's project roots, under another project or under none,
   is now that cycle's implementation. It is staged in the GREEN and REFACTOR commits and
   fires no `undeclared_file_touched`. Before, it was flagged and left out of every commit.
+  The path may be written from the repository root or from one of the cycle's project roots.
 - **xctest suite runs are timed** (#265). The xctest adapter recorded every suite run as
   0 ms, so `tdd metrics` left xctest time out of `time.suite_s`, `suite_share`,
   `by_phase`, `by_project` and each cycle's `suite_s`, and `tdd doctor`'s timeout check

@@ -869,7 +869,8 @@ The CLI stages; it never delegates staging to the agent, and it never runs `git 
   - **RED commit** — files matching the project's declared `test_paths`, plus files the cycle
     declared under `stub_expected`.
   - **GREEN commit** — all other modified files within the cycle's project roots, since the RED
-    commit, plus any path the cycle's `files` names outside them (#275).
+    commit, plus any path the cycle's `files` names outside them (#275). A declared path
+    matches as written from the repository root or from one of the cycle's project roots.
   - **REFACTOR commit** — as GREEN; skipped without error if nothing changed.
   A rename or copy is two paths here, the old path's removal and the new path's addition,
   each classified on its own: the tool reads `git status` with rename detection off (#258).
