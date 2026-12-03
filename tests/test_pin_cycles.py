@@ -140,6 +140,7 @@ cycles:
 
 GREET = 'def greet(name):\n    return f"hello {name}"\n'
 IDLE = GREET + "\n\nUNUSED = 1\n"
+BITING = 'def greet(name):\n    return "goodbye"\n'
 
 
 def _at_sensitivity(repo):
@@ -174,3 +175,15 @@ def test_a_check_that_does_not_bite_leaves_the_cycle_unverified(repo):
         "SENSITIVITY_REQUIRED",
         "run_sensitivity_check",
     )
+
+
+def test_a_check_that_bit_counts_after_a_later_check_that_did_not(repo):
+    _at_sensitivity(repo)
+    run_cli(repo, "sensitivity", "begin")
+    _mutate(repo, BITING)
+    run_cli(repo, "sensitivity", "check")
+    _mutate(repo, IDLE)
+    run_cli(repo, "sensitivity", "check")
+    run_cli(repo, "sensitivity", "end")
+    out = run_cli(repo, "advance")
+    assert out["run"]["phase"] == "AWAITING_REFACTOR"
