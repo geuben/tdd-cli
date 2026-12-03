@@ -138,6 +138,10 @@ cycles:
     )
 
 
+GREET = 'def greet(name):\n    return f"hello {name}"\n'
+IDLE = GREET + "\n\nUNUSED = 1\n"
+
+
 def _at_sensitivity(repo):
     setup_pin(repo)
     (repo / "backend" / "tests" / "test_greet.py").write_text(PIN_TEST)
@@ -147,6 +151,23 @@ def _at_sensitivity(repo):
 def test_sensitivity_end_with_no_check_leaves_the_cycle_unverified(repo):
     _at_sensitivity(repo)
     run_cli(repo, "sensitivity", "begin")
+    run_cli(repo, "sensitivity", "end")
+    out = run_cli(repo, "advance")
+    assert (out["run"]["phase"], out["next_action"]["verb"]) == (
+        "SENSITIVITY_REQUIRED",
+        "run_sensitivity_check",
+    )
+
+
+def _mutate(repo, source):
+    (repo / "backend" / "app" / "greet.py").write_text(source)
+
+
+def test_a_check_that_does_not_bite_leaves_the_cycle_unverified(repo):
+    _at_sensitivity(repo)
+    run_cli(repo, "sensitivity", "begin")
+    _mutate(repo, IDLE)
+    run_cli(repo, "sensitivity", "check")
     run_cli(repo, "sensitivity", "end")
     out = run_cli(repo, "advance")
     assert (out["run"]["phase"], out["next_action"]["verb"]) == (
