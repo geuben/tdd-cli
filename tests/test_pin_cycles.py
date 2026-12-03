@@ -136,3 +136,20 @@ cycles:
         " which commits only under commit_pin and commit_refactor."
         " Declare the message as commit_pin.",
     )
+
+
+def _at_sensitivity(repo):
+    setup_pin(repo)
+    (repo / "backend" / "tests" / "test_greet.py").write_text(PIN_TEST)
+    assert run_cli(repo, "advance")["run"]["phase"] == "SENSITIVITY_REQUIRED"
+
+
+def test_sensitivity_end_with_no_check_leaves_the_cycle_unverified(repo):
+    _at_sensitivity(repo)
+    run_cli(repo, "sensitivity", "begin")
+    run_cli(repo, "sensitivity", "end")
+    out = run_cli(repo, "advance")
+    assert (out["run"]["phase"], out["next_action"]["verb"]) == (
+        "SENSITIVITY_REQUIRED",
+        "run_sensitivity_check",
+    )
