@@ -6,6 +6,9 @@ them (#275): a cycle's `files` at GREEN, its `stub_expected` at RED, and a new
 from __future__ import annotations
 
 from conftest import git, run_cli, write_plan
+from tddcli import config as config_mod
+from tddcli import staging
+from tddcli.contract import DeclaredCycle
 
 WEB = (
     "\n[project.web]\n"
@@ -78,4 +81,43 @@ cycles:
     assert (green["result"].get("staged"), _undeclared(repo)) == (
         ["backend/app/calc.py", "web/lib.sh"],
         0,
+    )
+
+
+def test_a_cycle_files_path_matches_as_written_or_under_a_cycle_root(tmp_path):
+    (tmp_path / "tdd.toml").write_text(
+        "[project.web]\n"
+        'root = "web"\n'
+        'adapter = "pytest"\n'
+        'test_paths = ["tests/"]\n'
+        "\n"
+        "[project.scripts]\n"
+        'root = "web/scripts"\n'
+        'adapter = "pytest"\n'
+        'test_paths = ["tests/"]\n'
+        "\n"
+        "[project.api]\n"
+        'root = "api"\n'
+        'adapter = "pytest"\n'
+        'test_paths = ["tests/"]\n'
+    )
+    cfg = config_mod.load(tmp_path)
+    d = DeclaredCycle(
+        ordinal=1,
+        kind="standard",
+        projects=["web"],
+        tests=["web::t"],
+        files=["api/handler.py", "scripts/lib.sh", "./notes/plan.md"],
+    )
+    c = staging.classify(
+        cfg,
+        {"api/handler.py", "web/scripts/lib.sh", "notes/plan.md", "api/other.py"},
+        ["web"],
+        d,
+        set(),
+    )
+
+    assert (c.implementation, c.outside) == (
+        ["api/handler.py", "notes/plan.md", "web/scripts/lib.sh"],
+        ["api/other.py"],
     )
