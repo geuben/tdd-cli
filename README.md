@@ -307,6 +307,12 @@ never fire `undeclared_file_touched`, and so never reach this gate. When the las
 closes, any of them still dirty are named once, in an `ignored_paths_dirty` event on that
 cycle. It is an informational line in the friction log and blocks nothing.
 
+Paths under a `generated = true` artifact are the tool's to commit, when it regenerates
+the artifact. When the last cycle closes, any still dirty or untracked, other than dirt
+from before the run, are named once, in a `generated_paths_dirty` event on that cycle. It
+is informational and blocks nothing. A generated file the plan needs committed, such as a
+fixture a test reads, belongs in `ancillary_files` (#284).
+
 The reverse is reported too. When the last cycle closes, by `tdd advance` or by a final
 `tdd cycle skip`, any path the plan declares that no commit since `run start` touched is
 recorded in one `declared_file_untouched` event. The declared paths are a delivered

@@ -26,7 +26,9 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   never stale, so nothing committed it. The run completed with only a
   `declared_file_untouched` nudge and the file left untracked. A declared ancillary path
   now lands in the GREEN or REFACTOR commit of the cycle that wrote it, as the README
-  describes. Undeclared generated output is unaffected.
+  describes. Undeclared generated output is unaffected. Generated output still dirty or
+  untracked when the last cycle closes is now named once, in a new informational
+  `generated_paths_dirty` event, so a dropped file shows in the friction log.
 - **Split mode's late baseline probe is readable by the runner** (#274). A close sweep that
   reached a project with no baseline, and `tdd resume --unblock --accept-failures`, failed with
   `worktree_unreadable`: the probe worktree was a mode-700 directory in the agent's

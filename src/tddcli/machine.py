@@ -652,6 +652,12 @@ class Engine:
             self.ledger.event(
                 self.run["id"], cycle_row["id"], "ignored_paths_dirty", json.dumps(sorted(ignored))
             )
+        # No phase commit stages generated output (R7.7), so what the run left is named (#284).
+        generated = sorted(p for p in dirty - self.excluded if self.config.is_generated(p))
+        if generated:
+            self.ledger.event(
+                self.run["id"], cycle_row["id"], "generated_paths_dirty", json.dumps(generated)
+            )
         return sorted(p for p in flagged if p in dirty)
 
     def record_untouched_declared(self) -> list[str]:
