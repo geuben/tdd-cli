@@ -20,6 +20,13 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Projects that share a root classify test files alike, whatever their order** (#287).
+  On a shared root, a file was classified by the project `tdd.toml` defined first, using
+  only that project's `test_paths`. In a cycle of a later-defined project, its own new
+  tests counted as implementation: the RED commit held only stubs, the tests landed at
+  GREEN, and `implementation_during_red` fired on every RED. A file is now a test when any
+  project sharing its root declares it one, so the order of the blocks no longer matters,
+  and a project need not repeat the others' `test_paths`.
 - **Split mode's late baseline probe is readable by the runner** (#274). A close sweep that
   reached a project with no baseline, and `tdd resume --unblock --accept-failures`, failed with
   `worktree_unreadable`: the probe worktree was a mode-700 directory in the agent's

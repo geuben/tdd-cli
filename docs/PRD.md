@@ -364,6 +364,9 @@ Requirements:
 - **R7.3** Artifact edges declare producer, consumers and a regeneration command. These edges also
   determine close-sweep scope (R9.2).
 - **R7.4** `test_paths` classifies files for staging (R9.13) and must be declared per project.
+  Projects may share a root. On a shared root a file is a test when any of those projects'
+  `test_paths` or override patterns match it, so each project declares only its own tests,
+  and the order of the blocks in `tdd.toml` does not matter (#287).
 - **R7.5** Artifacts chain: an artifact's `produced_by` may name another artifact. Staleness
   propagates downstream through the chain.
 - **R7.6** A `check` command, where declared, is preferred over regenerate-and-diff for staleness
@@ -972,8 +975,9 @@ Adapter.typecheck(project)               -> GateResult
 - **R10.3a** The two paths do not discover alike: a batch uses the runner's own config, the loop
   walks `test_paths`. A file the runner's own successful discovery skips is one no suite run
   observes either, so rescuing it one runner start at a time bought only targets no run could
-  see — and on a shared root, where `test_paths` must be the union of every project's test files,
-  it cost one runner start per foreign file on every `collect()` (issue #168: 180 starts, 135 s).
+  see — and on a shared root, where, before #287, each project's `test_paths` had to be the union
+  of every project's test files, it cost one runner start per foreign file on every `collect()`
+  (issue #168: 180 starts, 135 s).
   A batch settles only its own suite: a failed override batch still loops that override's files
   even when the default batch succeeded. An adapter whose `_collect_invocations` returns
   `(command, env)` pairs without the owning suite settles only the files its batch listed, and

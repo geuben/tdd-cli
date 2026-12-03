@@ -113,6 +113,11 @@ consumed_by = ["frontend"]
 generated   = true                   # excluded from authorship accounting
 ```
 
+Two projects may share a root, such as a unit suite and an instrumented suite in one Gradle
+module. Each declares only its own `test_paths`. On a shared root a file is a test if any of
+those projects' `test_paths` (or override patterns) match it, so a cycle in either project
+stages the other's test files as tests too, and the order of the blocks does not matter.
+
 A generator that is never hand-edited (`codegen`) is an artifact regeneration command, not a
 project. It has no tests and no cycles.
 
