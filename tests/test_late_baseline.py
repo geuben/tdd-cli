@@ -104,6 +104,32 @@ def test_a_split_mode_probe_worktree_is_made_under_tmp_readable_by_the_runner(
     assert found == [(Path("/tmp"), 0o755), (Path("/tmp"), 0o750), (Path("/tmp"), 0o755)]
 
 
+def test_an_ignored_entry_the_checkout_already_has_is_left_as_checked_out(repo, sudo_shim):
+    from conftest import git as _git
+
+    (repo / "backend" / "keep.txt").write_text("then\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "keep")
+    sha = gitutil.head(repo)
+    _git(repo, "rm", "-q", "--cached", "backend/keep.txt")
+    gitignore = repo / ".gitignore"
+    gitignore.write_text(gitignore.read_text() + "backend/keep.txt\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "ignore keep")
+    (repo / "backend" / "keep.txt").write_text("now\n")
+    found = []
+    for it in (
+        actor.LocalActor(),
+        SudoActor(sudo=str(sudo_shim.path), agent="agent-x", env=dict(os.environ), umask=0o022),
+    ):
+        actor.install(it)
+        with gitutil.temporary_worktree(repo, sha, link_ignored_under=["backend"]) as tmp:
+            dst = tmp / "backend" / "keep.txt"
+            found.append((dst.read_text(), dst.is_symlink()))
+
+    assert found == [("then\n", False), ("then\n", False)]
+
+
 def test_run_start_records_the_start_sha_on_the_run_row(repo):
     write_plan(repo, PLAN)
     sha = gitutil.head(repo)
