@@ -71,12 +71,90 @@ _BUILD_FAILED_RE = re.compile(r"\*\* BUILD FAILED \*\*")
 #   AppTests/PollCadenceTests/testPollIntervalScalesOnlyUnderE2E
 _ENUMERATE_LINE_RE = re.compile(r"^[ \t]*(\w+)/(\w+)/(test\w+)[ \t]*$", re.MULTILINE)
 
-# Swift source patterns for the per-file grep fallback
-_CLASS_RE = re.compile(r"class\s+(\w+)\s*:\s*\w*XCTestCase\b")
-_METHOD_RE = re.compile(r"\bfunc\s+(test\w+)\s*\(")
+# Swift source patterns for the source-scan fallback.  A head is `class` or
+# `extension`, a name, then any clause up to the next `{` (`: Base, Proto`).
+_SWIFT_TOKEN_RE = re.compile(
+    r"(?P<head>\b(?P<kind>class|extension)\s+(?P<name>\w+)(?P<clause>[^{};]*)\{)"
+    r"|\bfunc\s+(?P<method>test\w+)\s*\("
+    r"|(?P<open>\{)|(?P<close>\})"
+)
+_SUPERCLASS_RE = re.compile(r"\s*:\s*(\w+)")
+# A root of a test class's superclass chain: `XCTestCase`, `MyXCTestCase`
+_ROOT_RE = re.compile(r"\w*XCTestCase")
 
 # Extract `-scheme SomeName` from test_command
 _SCHEME_RE = re.compile(r"-scheme[ \t]+(\S+)")
+
+
+def _blank_comments_and_strings(text: str) -> str:
+    """Return `text` with comments and string literals replaced by spaces.
+
+    Covers `//` comments, nested `/* … */` comments, `"…"` strings with
+    backslash escapes, and triple-quoted multi-line strings.  Newlines are kept, so a
+    brace or a declaration inside any of them is never read as code.
+    """
+    out: list[str] = []
+    i, n = 0, len(text)
+
+    def blank(start: int, end: int) -> None:
+        out.append("".join(c if c == "\n" else " " for c in text[start:end]))
+
+    while i < n:
+        if text.startswith("//", i):
+            end = text.find("\n", i)
+            end = n if end == -1 else end
+        elif text.startswith("/*", i):
+            depth, end = 1, i + 2
+            while end < n and depth:
+                if text.startswith("/*", end):
+                    depth, end = depth + 1, end + 2
+                elif text.startswith("*/", end):
+                    depth, end = depth - 1, end + 2
+                else:
+                    end += 1
+        elif text.startswith('"""', i):
+            end = text.find('"""', i + 3)
+            end = n if end == -1 else end + 3
+        elif text[i] == '"':
+            end = i + 1
+            while end < n and text[end] not in '"\n':
+                end += 2 if text[end] == "\\" else 1
+            end = min(end + 1, n)
+        else:
+            out.append(text[i])
+            i += 1
+            continue
+        blank(i, end)
+        i = end
+    return "".join(out)
+
+
+def _parse_swift(text: str) -> tuple[dict[str, str | None], dict[str, list[str]]]:
+    """Read the classes and test methods a Swift source declares.
+
+    Returns `(classes, methods)`: each declared class's superclass (the first
+    name after `:`, or None), and the `func test…(` names declared directly in
+    the body of each class or `extension`, keyed by type name.  A method in a
+    nested type's body, a function body or at file scope belongs to no type.
+    """
+    classes: dict[str, str | None] = {}
+    methods: dict[str, list[str]] = {}
+    scopes: list[str | None] = []  # type name for a type scope, None otherwise
+    for m in _SWIFT_TOKEN_RE.finditer(_blank_comments_and_strings(text)):
+        if m.group("head"):
+            name = m.group("name")
+            if m.group("kind") == "class":
+                sup = _SUPERCLASS_RE.match(m.group("clause"))
+                classes[name] = sup.group(1) if sup else None
+            scopes.append(name)
+        elif m.group("method"):
+            if scopes and scopes[-1] is not None:
+                methods.setdefault(scopes[-1], []).append(m.group("method"))
+        elif m.group("open"):
+            scopes.append(None)
+        elif scopes:
+            scopes.pop()
+    return classes, methods
 
 
 def _id_from_run_match(m: re.Match) -> str:
@@ -187,19 +265,18 @@ class XCTestAdapter(Adapter):
     def _grep_swift_tests(self, path: Path, bundle: str) -> set[str]:
         """Extract test ids from a Swift source file without running xcodebuild.
 
-        Finds every `class Foo: XCTestCase` block and every `func testBar()`
-        inside it, forming `bundle/Foo/testBar` ids.  Matches are file-order,
-        not scope-aware — a `func testHelper()` defined outside a test class
-        may be included.  The batch path is authoritative; this is a fallback.
+        Finds every `class Foo: XCTestCase` and the `func testBar()` methods
+        declared in its body or an `extension Foo` body in the same file,
+        forming `bundle/Foo/testBar` ids.  Comments and string literals are
+        skipped.  The batch path is authoritative; this is a fallback.
         """
-        text = path.read_text(encoding="utf-8", errors="replace")
-        ids: set[str] = set()
-        classes = _CLASS_RE.findall(text)
-        methods = _METHOD_RE.findall(text)
-        for class_ in classes:
-            for method in methods:
-                ids.add(self.qualify(f"{bundle}/{class_}/{method}"))
-        return ids
+        classes, methods = _parse_swift(path.read_text(encoding="utf-8", errors="replace"))
+        return {
+            self.qualify(f"{bundle}/{class_}/{method}")
+            for class_, sup in classes.items()
+            if sup is not None and _ROOT_RE.fullmatch(sup)
+            for method in methods.get(class_, [])
+        }
 
     def scan_target_paths(self) -> dict[str, list[str]]:
         bundle = self._bundle_from_test_command()
