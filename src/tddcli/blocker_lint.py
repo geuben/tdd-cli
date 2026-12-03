@@ -19,15 +19,28 @@ BLOCKER_KINDS = {
     "no_baseline_for_project",
 }
 
-_BLOCKER_KIND = re.compile(r"\bblocker[ \t]+--kind[ \t]+([a-z_]+)")
+# `[ \t]`, not `\s`: a prose line ending in "blocker --kind" must not take the next line's
+# first word as its kind. The `<...>` branch comes first so `<a|b>` is read whole.
+_BLOCKER_KIND = re.compile(r"\bblocker[ \t]+--kind(?:[ \t]+|=)(<[^<>\n]*>|[a-z_|]+)")
+_KIND = re.compile(r"[a-z_]+")
+
+
+def _alternatives(token: str) -> list[str]:
+    """The kinds a `--kind` value names: none for a `<kind>` placeholder, else each `|` part."""
+    if token.startswith("<"):
+        inner = token[1:-1]
+        if "|" not in inner:
+            return []
+        token = inner
+    return [alt for alt in token.split("|") if _KIND.fullmatch(alt)]
 
 
 def lint_text(text: str) -> list[dict]:
-    """Return one finding per `blocker --kind <x>` in `text` whose kind is not accepted."""
+    """Return one finding per `blocker --kind` alternative in `text` that is not accepted."""
     findings: list[dict] = []
     for n, line in enumerate(text.splitlines(), start=1):
         for match in _BLOCKER_KIND.finditer(line):
-            kind = match.group(1)
-            if kind not in BLOCKER_KINDS:
-                findings.append({"line": n, "kind": kind, "text": line.strip()})
+            for kind in _alternatives(match.group(1)):
+                if kind not in BLOCKER_KINDS:
+                    findings.append({"line": n, "kind": kind, "text": line.strip()})
     return findings
