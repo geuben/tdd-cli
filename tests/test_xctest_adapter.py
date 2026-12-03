@@ -541,6 +541,46 @@ def test_the_scan_finds_subclasses_of_a_base_in_another_file(tmp_path):
     )
 
 
+INHERITED_SOURCES = {
+    "AppTests/Support/ContractTestCase.swift": """\
+import XCTest
+
+class ContractTestCase: XCTestCase {
+    func testRoundTrips() {}
+}
+""",
+    "AppTests/JSONContractTests.swift": """\
+final class JSONContractTests: ContractTestCase {
+    func testRejectsTrailingComma() {}
+}
+""",
+    "AppTests/PlistContractTests.swift": """\
+final class PlistContractTests: ContractTestCase {
+    override func testRoundTrips() {}
+}
+""",
+}
+
+
+def test_a_subclass_lists_the_tests_it_inherits(tmp_path):
+    assert _scan(tmp_path, INHERITED_SOURCES) == (
+        {
+            "native-ios::AppTests/ContractTestCase/testRoundTrips",
+            "native-ios::AppTests/JSONContractTests/testRoundTrips",
+            "native-ios::AppTests/JSONContractTests/testRejectsTrailingComma",
+            "native-ios::AppTests/PlistContractTests/testRoundTrips",
+        },
+        {
+            "AppTests/ContractTestCase/testRoundTrips": ["AppTests/Support/ContractTestCase.swift"],
+            "AppTests/JSONContractTests/testRoundTrips": ["AppTests/Support/ContractTestCase.swift"],
+            "AppTests/JSONContractTests/testRejectsTrailingComma": [
+                "AppTests/JSONContractTests.swift"
+            ],
+            "AppTests/PlistContractTests/testRoundTrips": ["AppTests/PlistContractTests.swift"],
+        },
+    )
+
+
 # ---------------------------------------------------------------------------
 # Doctor gate — collectable()
 # ---------------------------------------------------------------------------
