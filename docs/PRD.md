@@ -867,7 +867,7 @@ The CLI stages; it never delegates staging to the agent, and it never runs `git 
 
 - **R9.13** The staged set is derived from the phase being left:
   - **RED commit** — files matching the project's declared `test_paths`, plus files the cycle
-    declared under `stub_expected`.
+    declared under `stub_expected`, inside its project roots or not (#275).
   - **GREEN commit** — all other modified files within the cycle's project roots, since the RED
     commit, plus any path the cycle's `files` names outside them (#275). A declared path
     matches as written from the repository root or from one of the cycle's project roots.
@@ -892,7 +892,7 @@ The CLI stages; it never delegates staging to the agent, and it never runs `git 
   (#141), so the reply asks for a `tdd note` saying why. A GREEN that fills golden files with the
   producer's own output looks exactly like this (#235).
 - **R9.15** Nothing outside a registered project root is staged unless the plan declares it:
-  `ancillary_files`, or a cycle's `files`. Plan files, friction logs
+  `ancillary_files`, or a cycle's `files` or `stub_expected`. Plan files, friction logs
   and repository documentation are committed separately, at plan completion. Paths the agent
   supplies for these — `log render --out` — are resolved from the worktree root, never the
   current directory, which is wherever the agent happened to be standing.

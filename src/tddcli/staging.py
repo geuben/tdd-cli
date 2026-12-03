@@ -70,6 +70,9 @@ def classify(
     stub_set = set(declared.stub_expected) if declared else set()
     roots = {config.project(p).root for p in cycle_projects}
     files_set = {f for p in (declared.files if declared else []) for f in path_forms(p, roots)}
+    stub_forms = {
+        f for p in (declared.stub_expected if declared else []) for f in path_forms(p, roots)
+    }
 
     for rel in sorted(changed):
         # build output is never authored, whether or not git tracks it (#98)
@@ -87,8 +90,10 @@ def classify(
             continue
         owner = config.owning_project(rel)
         if owner is None or owner.root not in roots:
-            # a cycle's `files` may name a path outside its roots: that is its implementation
-            if rel in files_set:
+            # a cycle may declare a path outside its roots: a stub, else its implementation
+            if rel in stub_forms:
+                out.stubs.append(rel)
+            elif rel in files_set:
                 out.implementation.append(rel)
             else:
                 out.outside.append(rel)

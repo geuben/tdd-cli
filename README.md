@@ -274,7 +274,8 @@ not on the list still fires `undeclared_file_touched` exactly as today. A cycle 
 declare a path outside its own project roots, under another project or under none, in its
 `files`. That path is the cycle's implementation: it is staged in the GREEN and REFACTOR
 commits and fires no `undeclared_file_touched`. It may be written from the repository root
-or from one of the cycle's project roots.
+or from one of the cycle's project roots. A path in the cycle's `stub_expected` outside its
+roots is a stub and joins the RED commit.
 
 `reference_paths` — a plan-level list of repo-root-relative paths the run must not write:
 golden or reference files produced independently of the code under test, which a test

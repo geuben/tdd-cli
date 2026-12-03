@@ -25,6 +25,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   is now that cycle's implementation. It is staged in the GREEN and REFACTOR commits and
   fires no `undeclared_file_touched`. Before, it was flagged and left out of every commit.
   The path may be written from the repository root or from one of the cycle's project roots.
+  A path the cycle's `stub_expected` names outside its roots is a stub and joins the RED
+  commit.
 - **xctest suite runs are timed** (#265). The xctest adapter recorded every suite run as
   0 ms, so `tdd metrics` left xctest time out of `time.suite_s`, `suite_share`,
   `by_phase`, `by_project` and each cycle's `suite_s`, and `tdd doctor`'s timeout check
