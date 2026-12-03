@@ -7,8 +7,9 @@ import json
 
 from conftest import run_cli, write_plan
 from tddcli import config as config_mod
-from tddcli import staging
+from tddcli import gitutil, staging
 from tddcli.contract import DeclaredCycle
+from tddcli.ledger import Ledger
 
 PLAN = (
     "---\n"
@@ -79,3 +80,17 @@ def test_an_ancillary_entry_covers_itself_and_every_path_under_it(tmp_path):
         c = staging.classify(cfg, {rel}, ["backend"], cycle, set(), ancillary={entry})
         got[entry, rel] = "ancillary" if c.ancillary else "outside" if c.outside else "other"
     assert got == CASES
+
+
+def _untouched(repo):
+    rows = Ledger(gitutil.repo_identity(repo)).all(
+        "SELECT cycle_id, detail FROM integrity_event"
+        " WHERE kind = 'declared_file_untouched' ORDER BY id"
+    )
+    return [(r["cycle_id"], json.loads(r["detail"])) for r in rows]
+
+
+def test_a_directory_entry_counts_as_touched_when_a_commit_touched_a_path_under_it(repo):
+    _start(repo, ["events", "logs"])
+    _deliver(repo)
+    assert _untouched(repo) == [(None, ["logs"])]
