@@ -705,8 +705,8 @@ For the passed-on-arrival case, which occurred in 4 of 8 executed cycles in the 
   id), up to the project's `flaky_reruns` times (R7.15), when the failure is untouched and
   pre-existing: absent from the baseline (R9.6), collected at `run start`, and in a file the
   plan does not declare in any cycle (`files`, `stub_expected`, the file of a `test` or
-  `modifies_tests` id as R7.14 resolves it, or `ancillary_files`). A test whose file cannot
-  be resolved is never rerun. A rerun that passes clears the failure: it is recorded as a
+  `modifies_tests` id as R7.14 resolves it, or a path an `ancillary_files` entry covers,
+  R9.13). A test whose file cannot be resolved is never rerun. A rerun that passes clears the failure: it is recorded as a
   `flaky_pre_existing` integrity event `{test, phase, outcomes}` and the phase proceeds as if
   the suite had not reported it. A test that never passes stays in the reply, which carries
   `rerun_outcomes: {test: outcomes}` as evidence. Reruns write no invocation row; each emits a

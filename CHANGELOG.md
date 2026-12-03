@@ -66,6 +66,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   first: `events/` and `./events` are `events`, and `./docs/x.md` matches `docs/x.md`.
   Such an entry is no longer reported `declared_file_untouched` once a file under it is
   committed.
+  A failing test in a file an entry covers is a declared file, so it is not rerun as an
+  untouched pre-existing failure.
 
 ## [0.19.0] - 2026-11-08
 

@@ -315,7 +315,12 @@ class Engine:
                 continue
             adapter = adapters.build(project, self.worktree)
             path, _ = plan_paths.locate(adapter, project, native, scan_cache)
-            if path is None or path in declared or project.relative_to_root(path) in declared:
+            if (
+                path is None
+                or path in declared
+                or project.relative_to_root(path) in declared
+                or staging.covered_by_ancillary(path, self.ancillary_files)
+            ):
                 remaining.append(test_id)
                 continue
             outcomes = ["failed"]

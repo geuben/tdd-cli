@@ -752,8 +752,8 @@ is the marker that a project requires live services; no separate boolean is need
 When GREEN's whole-suite run or a close sweep finds a failure outside the cycle, `tdd advance`
 first reruns that one test alone, if the failure is untouched and pre-existing: absent from the
 baseline, collected at `run start`, and in a file no cycle of the plan declares (`files`,
-`stub_expected`, the file of a `test` or `modifies_tests` id, or `ancillary_files`). A test whose
-file cannot be resolved is never rerun. A rerun that passes clears the failure and is recorded as
+`stub_expected`, the file of a `test` or `modifies_tests` id, or a path an `ancillary_files`
+entry covers). A test whose file cannot be resolved is never rerun. A rerun that passes clears the failure and is recorded as
 a `flaky_pre_existing` integrity event (see `integrity_events` in `tdd metrics`), and the phase
 proceeds. A test that fails again is reported as before, and the `fix_regression` reply carries
 `rerun_outcomes` (for example `{"backend::tests/test_x.py::test_y": ["failed", "failed"]}`) as
