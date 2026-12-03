@@ -5,7 +5,7 @@ uncommitted is named at run close.
 
 from __future__ import annotations
 
-from conftest import run_cli, write_plan
+from conftest import run_cli, run_cli_text, write_plan
 
 FIXTURE = "backend/tests/fixtures/new_case.json"
 
@@ -14,6 +14,13 @@ HOOKED = """
 path        = "backend/tests/fixtures"
 produced_by = "backend"
 regenerate  = "true"
+generated   = true
+"""
+
+UNHOOKED = """
+[artifact.fixtures]
+path        = "backend/tests/fixtures"
+produced_by = "backend"
 generated   = true
 """
 
@@ -70,3 +77,24 @@ def test_an_ancillary_path_under_a_generated_artifact_is_committed_at_green(repo
         "backend/app/calc.py",
         "backend/tests/fixtures/new_case.json",
     ]
+
+
+def test_generated_output_left_uncommitted_is_named_at_run_close(repo):
+    _artifact(repo, UNHOOKED)
+    plan = write_plan(repo, ONE)
+    (repo / "backend" / "tests" / "fixtures").mkdir()
+    (repo / "backend" / "tests" / "fixtures" / "old.json").write_text("{}\n")
+    assert run_cli(repo, "plan", "register", plan)["ok"]
+    assert run_cli(repo, "run", "start", "--plan", plan, "--allow-dirty")["ok"]
+    _red(repo)
+    _green_writing_fixture(repo)
+    run_cli(repo, "advance")
+
+    rendered = run_cli_text(repo, "log", "render")
+
+    assert (
+        rendered.count(
+            '- **Event — generated_paths_dirty:** ["backend/tests/fixtures/new_case.json"]'
+        )
+        == 1
+    )
