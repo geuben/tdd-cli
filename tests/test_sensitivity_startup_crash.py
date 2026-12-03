@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import tddcli.adapters.base as adapters_base
 from conftest import git, run_cli, write_plan
-from tddcli import adapters
+from tddcli import adapters, gitutil
 from tddcli import config as config_mod
+from tddcli.ledger import Ledger
 
 PLAN = """---
 cycles:
@@ -89,3 +90,14 @@ test_paths = ["tests/"]
     monkeypatch.setattr(adapters_base, "run_command", fake)
     verdict = adapter.run(TARGET, target_only=True)
     assert "E   RuntimeError: settings rejected: mutated default" in (verdict.error or "")
+
+
+def test_a_startup_crash_records_its_error_line_as_evidence(repo):
+    _start(repo)
+    assert run_cli(repo, "advance")["run"]["phase"] == "SENSITIVITY_REQUIRED"
+    _check_under_startup_crash(repo)
+    row = Ledger(gitutil.repo_identity(repo)).one(
+        "SELECT evidence_line FROM sensitivity_check ORDER BY id DESC LIMIT 1"
+    )
+    assert row is not None
+    assert row["evidence_line"] == STARTUP_ERROR
