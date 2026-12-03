@@ -1608,6 +1608,22 @@ def cmd_sensitivity(args) -> Envelope:
         outcomes, _, verdicts, failure_text = engine.run_projects(
             projects, targets, cycle, "SENSITIVITY", False, target_only=True
         )
+        no_report = next((v for v in verdicts if v.error and v.target), None)
+        if no_report is not None:
+            return Envelope(
+                ok=False,
+                error="the suite produced no report under the mutation, and no earlier run in"
+                " this cycle reached the target, so the tool cannot tell the mutation from a"
+                " tooling failure: " + (no_report.error or ""),
+                run={"id": run["id"], "cycle": cycle["ordinal"]},
+                result={"outcomes": outcomes},
+                next_action=NextAction(
+                    Verb.RUN_SENSITIVITY_CHECK,
+                    "Restore with `tdd sensitivity end` and read the runner's message. Until a"
+                    " run in this cycle has reached the target, a suite that does not start"
+                    " under the mutation cannot be told from broken tooling.",
+                ),
+            )
         # A mutation that breaks collection also proves the test depends on the code.
         bites = bool(outcomes) and all(o in (FAILED, NOT_COLLECTED) for o in outcomes.values())
         evidence = next((v.target_evidence for v in verdicts if v.target_evidence), "")
