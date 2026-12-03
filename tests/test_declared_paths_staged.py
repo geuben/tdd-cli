@@ -1,0 +1,81 @@
+"""Paths a plan declares outside a cycle's project roots are staged in the phase that changed
+them (#275): a cycle's `files` at GREEN, its `stub_expected` at RED, and a new
+`ancillary_files` path at RED and PIN.
+"""
+
+from __future__ import annotations
+
+from conftest import git, run_cli, write_plan
+
+WEB = (
+    "\n[project.web]\n"
+    'root       = "web"\n'
+    'adapter    = "pytest"\n'
+    'test_paths = ["tests/"]\n'
+    "lint       = []\n"
+    "typecheck  = []\n"
+)
+
+TEST_ADD = "from app.calc import add\n\n\ndef test_add_two_numbers():\n    assert add(2, 3) == 5\n"
+STUB = "def add(a, b):\n    raise NotImplementedError\n"
+
+
+def _commit(repo, rel, text):
+    (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+    (repo / rel).write_text(text)
+    git(repo, "add", rel)
+    git(repo, "commit", "-q", "-m", f"add {rel}")
+
+
+def _add_web(repo):
+    with (repo / "tdd.toml").open("a") as f:
+        f.write(WEB)
+    (repo / "web" / "tests").mkdir(parents=True)
+    (repo / "web" / "tests" / "test_web.py").write_text("def test_web():\n    assert True\n")
+    git(repo, "add", "tdd.toml", "web/tests/test_web.py")
+    git(repo, "commit", "-q", "-m", "add web")
+
+
+def _start(repo, body):
+    plan = write_plan(repo, body)
+    assert run_cli(repo, "plan", "register", plan)["ok"]
+    assert run_cli(repo, "run", "start", "--plan", plan)["ok"]
+
+
+def _red(repo):
+    (repo / "backend" / "tests" / "test_add.py").write_text(TEST_ADD)
+    (repo / "backend" / "app" / "calc.py").write_text(STUB)
+    return run_cli(repo, "advance")
+
+
+def _undeclared(repo):
+    metrics = run_cli(repo, "metrics")["result"]["runs"][0]
+    return metrics["integrity_events"].get("undeclared_file_touched", 0)
+
+
+def test_a_files_path_under_another_project_root_is_committed_at_green(repo):
+    _add_web(repo)
+    _start(
+        repo,
+        """---
+cycles:
+  - n: 1
+    project: backend
+    title: "adding two numbers"
+    test: "tests/test_add.py::test_add_two_numbers"
+    stub_expected: ["app/calc.py"]
+    files: ["app/calc.py", "web/lib.sh"]
+---
+
+# Plan
+""",
+    )
+    _red(repo)
+    (repo / "backend" / "app" / "calc.py").write_text("def add(a, b):\n    return a + b\n")
+    (repo / "web" / "lib.sh").write_text("echo hi\n")
+    green = run_cli(repo, "advance")
+
+    assert (green["result"].get("staged"), _undeclared(repo)) == (
+        ["backend/app/calc.py", "web/lib.sh"],
+        0,
+    )
