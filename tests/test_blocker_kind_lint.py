@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from conftest import run_cli, write_plan
+from tddcli.blocker_lint import lint_text
 from tddcli.cli import BLOCKER_KINDS
 
 PLAN = """---
@@ -21,6 +22,29 @@ If the stack is down, raise `tdd blocker --kind environment --detail "stack down
 
 LINE_12 = 'If the stack is down, raise `tdd blocker --kind environment --detail "stack down"`.'
 
+SPELLINGS = {
+    'tdd blocker --kind plan_defect --detail "x"': [],
+    "tdd blocker --kind=plan_defect": [],
+    "tdd blocker --kind plan_defect|tooling": [],
+    "tdd blocker --kind <plan_defect|regression|tooling|pre_existing_failure> --detail '...'": [],
+    "tdd blocker --kind --detail": [],
+    'tdd blocker --kind <kind> --detail "..."': [],
+    "tdd blocker --kind ... --detail ...": [],
+    'run_cli(repo, "blocker", "--kind", "environment")': [],
+    "raise `tdd blocker --kind plan_defect`.": [],
+    "tdd blocker --kind environment": ["environment"],
+    "tdd blocker --kind=environment": ["environment"],
+    "tdd blocker --kind plan_defect|environment": ["environment"],
+    'tdd blocker --kind <plan_defect|environment> --detail "..."': ["environment"],
+    "tdd blocker --kind <prerequisite_missing|environment>": [
+        "prerequisite_missing",
+        "environment",
+    ],
+    'tdd blocker --kind plan_codebase_conflict --detail "..."': ["plan_codebase_conflict"],
+    "tdd blocker --kind reference_path_touched": ["reference_path_touched"],
+    "`tdd blocker --kind tooling` or `tdd blocker --kind environment`": ["environment"],
+}
+
 
 def test_register_refuses_a_plan_naming_an_unknown_blocker_kind(repo):
     plan = write_plan(repo, PLAN)
@@ -38,3 +62,7 @@ def test_register_refuses_a_plan_naming_an_unknown_blocker_kind(repo):
         [{"line": 12, "kind": "environment", "text": LINE_12}],
         sorted(BLOCKER_KINDS),
     )
+
+
+def test_lint_text_checks_every_spelling_of_a_blocker_kind():
+    assert {line: [f["kind"] for f in lint_text(line)] for line in SPELLINGS} == SPELLINGS
