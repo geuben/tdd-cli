@@ -6,6 +6,15 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`tdd plan register` lints the plan's blocker kinds** (#286). A declared plan whose text
+  names a `tdd blocker --kind` that `tdd blocker` rejects (`environment`, say) is refused with
+  `reason: "blocker_kind_lint"`, `findings` (`line`, `kind`, `text`) and `valid_kinds`. Each
+  `|`-separated alternative, bare or in `<a|b>`, is checked; `<kind>`, `--kind --detail` and
+  `...` are placeholders. `examples/plan.md` and the `tdd-handoff` template now name only
+  accepted kinds.
+
 ### Changed
 
 - **`tdd doctor` lists only the failing checks by default** (#253). `result.checks` now

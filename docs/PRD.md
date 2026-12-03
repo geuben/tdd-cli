@@ -217,7 +217,7 @@ was taken on a tree that differs from the RED commit (#234). It leaves out paths
 
 ### Blocker
 Typed: `regression`, `target_unfixable`, `bad_red`, `plan_defect`, `tooling`, `context_exhausted`,
-`pre_existing_failure`, `reference_path_touched`.
+`pre_existing_failure`, `no_baseline_for_project`, `reference_path_touched`.
 
 `reference_path_touched` is raised by the tool, not filed with `tdd blocker`: the run changed a
 path its plan declares read-only (R7.11a).
@@ -478,6 +478,12 @@ annotation_keys: ["literal_detail_handlers_kept"]
   `commit_pin` and `commit_refactor` for pin cycles, `commit_refactor` for refactor
   cycles. Any other is malformed (R7.10), even beside a valid key, because a key the run
   never reads breaks R9.17 without a word. The refusal names the key to use (#231).
+- **R7.10b** A declared plan's text is linted for blocker kinds at `tdd plan register` and at
+  `tdd run start` (#286). Every `blocker --kind <x>` (or `--kind=<x>`) on a line is read; each
+  `|`-separated alternative, bare or inside `<a|b>`, must be a kind `tdd blocker` accepts, while
+  `<kind>`, `--kind --detail` and `--kind ...` are placeholders and are not checked. A rejected
+  kind refuses with `reason: "blocker_kind_lint"`, `findings` (`line`, `kind`, `text`) and
+  `valid_kinds`. Undeclared plans are not linted (R7.9).
 - **R7.11** Editing front-matter mid-run changes the plan blob and raises `plan_blob_changed`,
   which is the backstop against escaping a contract by corrupting it.
 - **R7.11a** `reference_paths` (top-level, optional) lists repo-relative paths the run must not
@@ -591,7 +597,7 @@ shell, so a runner that honours it would run the suite in another environment (i
 ### 8.2 Registration
 | Command | Behaviour |
 |---|---|
-| `tdd plan register <path>` | parse front-matter, resolve plan blob at HEAD, lint declared targets (grammar + root-prefix rules), store contract. Refuses with `reason: "target_lint"` and a `findings` list when any target can't match a collected id — e.g. pytest target missing `::`, vitest missing ` > `, gradle/xctest wrong separator, or target path that duplicates the project's `root`. Recovery: fix the spelling (the finding often carries a `suggestion`), or for a genuinely nested root path, create the directory first (the filesystem-existence check then exempts it). |
+| `tdd plan register <path>` | parse front-matter, resolve plan blob at HEAD, lint declared targets (grammar + root-prefix rules), store contract. Refuses with `reason: "target_lint"` and a `findings` list when any target can't match a collected id — e.g. pytest target missing `::`, vitest missing ` > `, gradle/xctest wrong separator, or target path that duplicates the project's `root`. Recovery: fix the spelling (the finding often carries a `suggestion`), or for a genuinely nested root path, create the directory first (the filesystem-existence check then exempts it). It then refuses with `reason: "blocker_kind_lint"` when the plan's text names a `tdd blocker --kind` that `tdd blocker` rejects (R7.10b); recovery is to name a kind from `valid_kinds`. |
 | `tdd plan paths <path>` | resolve every test id in the plan (from `test:` and `modifies_tests:` fields) to a repository-relative file path. Prints a human table by default; `--json` returns the envelope. Ids that cannot be resolved (no path in id grammar, id absent from scanned sources, or ambiguous across multiple files) appear in an `unresolved` list with a `reason`; the command still exits successfully so callers can act on partial results. |
 | `tdd run start --plan <path\|id>` | re-lints the stored contract's declared targets against the *current* `tdd.toml` (catching root/adapter drift since registration) before claiming the worktree — refuses with `reason: "target_lint"` if findings appear; refuses with `reason: "plan_already_delivered"`, `prior_run_id` (the earliest such run) and `ended_at` if a completed run of any contract registered under the same plan path exists in this source's ledger, before anything is claimed or run (blocked, abandoned and refused runs do not count; there is no override: to deliver the plan again, register a copy under a new path); then creates run, captures executor identity from environment, captures per-project baselines, verifies artifact freshness, opens cycle 1 |
 
