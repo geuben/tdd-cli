@@ -9,9 +9,11 @@ import shlex
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 from tddcli import adapters
 from tddcli import config as config_mod
+from tddcli.adapters.vitest_adapter import VitestAdapter
 
 FAKE = f"{shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).parent / 'fake_vitest.py'))}"
 A_WORKS = "frontend::src/a.test.ts > a works"
@@ -70,3 +72,16 @@ def test_a_report_written_only_to_the_output_file_is_read_and_removed(tmp_path, 
 def test_each_suite_invocation_reads_only_its_own_report(tmp_path):
     verdict = _adapter(tmp_path / "repo", "file", OVERRIDE).run()
     assert (verdict.error, sorted(verdict.passed)) == (None, [A_WORKS, B_WORKS])
+
+
+def test_a_suite_with_no_report_anywhere_names_its_command_and_its_stderr_or_stdout(tmp_path):
+    errors = []
+    for n, (out, err) in enumerate([("noise", "boom"), ("noise", "")]):
+        adapter = _adapter(tmp_path / str(n), "stdout")
+        with patch.object(VitestAdapter, "_run_suite", return_value=(1, out, err)):
+            errors.append(adapter.run().error)
+    cmd = f"{FAKE} run src/a.test.ts --reporter=json"
+    assert errors == [
+        f"`{cmd}` produced no JSON output: boom",
+        f"`{cmd}` produced no JSON output: noise",
+    ]
