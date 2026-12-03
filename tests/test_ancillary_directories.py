@@ -6,6 +6,9 @@ from __future__ import annotations
 import json
 
 from conftest import run_cli, write_plan
+from tddcli import config as config_mod
+from tddcli import staging
+from tddcli.contract import DeclaredCycle
 
 PLAN = (
     "---\n"
@@ -50,3 +53,29 @@ def test_a_file_under_an_ancillary_directory_is_committed_at_green_and_the_run_c
         ["backend/app/calc.py", "events/01J9ZK.yaml"],
         "complete",
     )
+
+
+CASES = {
+    ("events", "events/a.yaml"): "ancillary",
+    ("events", "events/sub/b.yaml"): "ancillary",
+    ("events/", "events/a.yaml"): "ancillary",
+    ("./events", "events/a.yaml"): "ancillary",
+    ("events", "events"): "ancillary",
+    ("docs/x.md", "docs/x.md"): "ancillary",
+    ("./docs/x.md", "docs/x.md"): "ancillary",
+    ("events", "events2/a.yaml"): "outside",
+    ("events", "other/events/a.yaml"): "outside",
+}
+
+
+def test_an_ancillary_entry_covers_itself_and_every_path_under_it(tmp_path):
+    (tmp_path / "tdd.toml").write_text(
+        '[project.backend]\nroot = "backend"\nadapter = "pytest"\ntest_paths = ["tests/"]\n'
+    )
+    cfg = config_mod.load(tmp_path)
+    cycle = DeclaredCycle(ordinal=1, kind="standard", projects=["backend"], tests=["backend::t"])
+    got = {}
+    for entry, rel in CASES:
+        c = staging.classify(cfg, {rel}, ["backend"], cycle, set(), ancillary={entry})
+        got[entry, rel] = "ancillary" if c.ancillary else "outside" if c.outside else "other"
+    assert got == CASES
