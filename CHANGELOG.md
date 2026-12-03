@@ -20,6 +20,13 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **A path listed in `ancillary_files` is committed even under a `generated = true`
+  artifact** (#284). It used to be classified as generated output, which no phase commit
+  stages, and an artifact whose `regenerate` hook reproduces the file byte for byte is
+  never stale, so nothing committed it. The run completed with only a
+  `declared_file_untouched` nudge and the file left untracked. A declared ancillary path
+  now lands in the GREEN or REFACTOR commit of the cycle that wrote it, as the README
+  describes. Undeclared generated output is unaffected.
 - **Split mode's late baseline probe is readable by the runner** (#274). A close sweep that
   reached a project with no baseline, and `tdd resume --unblock --accept-failures`, failed with
   `worktree_unreadable`: the probe worktree was a mode-700 directory in the agent's

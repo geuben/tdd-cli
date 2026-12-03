@@ -71,11 +71,11 @@ def classify(
         if rel in excluded:
             out.excluded.append(rel)
             continue
-        if config.is_generated(rel):  # R7.7
-            out.generated.append(rel)
-            continue
         if rel in (ancillary or set()):
             out.ancillary.append(rel)
+            continue
+        if config.is_generated(rel):  # R7.7
+            out.generated.append(rel)
             continue
         owner = config.owning_project(rel)
         if owner is None or owner.root not in roots:

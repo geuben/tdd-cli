@@ -269,7 +269,9 @@ no declared cycle uses, a duplicate name or a mapping with no scope fails regist
 touch outside any registered project root (cross-project ripples, companion documents).
 Paths are hash-frozen with the plan blob like all other front-matter. A changed path that
 matches the list is classified as *declared* — no `undeclared_file_touched` event fires —
-and is staged into the GREEN/REFACTOR phase commit alongside the cycle's own files. A path
+and is staged into the GREEN/REFACTOR phase commit alongside the cycle's own files. That
+holds under a `generated = true` artifact too: the declaration wins over the artifact, so a
+fixture a cycle generates for its own test lands in that cycle's commit (#284). A path
 not on the list still fires `undeclared_file_touched` exactly as today. This is a
 plan-level list only; per-cycle overrides are a planned follow-up.
 

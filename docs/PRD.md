@@ -371,7 +371,9 @@ Requirements:
 - **R7.7** Paths under a `generated = true` artifact are **excluded from authorship accounting**:
   never counted as `undeclared_file_touched` (R9.16), never counted toward blast-radius
   divergence, never subject to stub analysis. They are staged by the tool as part of a
-  regeneration step, not attributed to the agent.
+  regeneration step, not attributed to the agent. A path the plan lists in `ancillary_files` is
+  the exception: the plan declared it, so it is classified as ancillary and staged with the
+  cycle's GREEN or REFACTOR commit like any other ancillary path (#284).
 - **R7.8** Generator tools that are not hand-edited during TDD — `codegen` being the motivating
   case — are modelled as artifact regeneration commands, never as projects.
 - **R7.12** A project declares its own suite command (`test_command`, and `collect_command` for
