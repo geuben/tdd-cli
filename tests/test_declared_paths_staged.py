@@ -182,3 +182,43 @@ cycles:
         ["backend/app/calc.py", "backend/tests/test_add.py", "fixtures/shared/vector.json"],
         [["docs/companion.md"]],
     )
+
+
+TEST_VECTOR = """import json
+import pathlib
+
+
+def test_the_vector_fixture_sums():
+    root = pathlib.Path(__file__).resolve().parents[2]
+    a, b, c = json.loads((root / "fixtures/shared/vector.json").read_text())
+    assert a + b == c
+"""
+
+
+def test_a_new_ancillary_path_joins_the_pin_commit(repo):
+    _commit(repo, "docs/companion.md", "c\n")
+    _start(
+        repo,
+        """---
+ancillary_files: ["fixtures/shared/vector.json", "docs/companion.md"]
+cycles:
+  - n: 1
+    project: backend
+    pin_cycle: true
+    title: "the vector fixture sums"
+    test: "tests/test_vector.py::test_the_vector_fixture_sums"
+---
+
+# Plan
+""",
+    )
+    (repo / "fixtures" / "shared").mkdir(parents=True)
+    (repo / "fixtures" / "shared" / "vector.json").write_text("[2, 3, 5]\n")
+    (repo / "docs" / "companion.md").write_text("c2\n")
+    (repo / "backend" / "tests" / "test_vector.py").write_text(TEST_VECTOR)
+    pin = run_cli(repo, "advance")
+
+    assert pin["result"].get("staged") == [
+        "backend/tests/test_vector.py",
+        "fixtures/shared/vector.json",
+    ]
