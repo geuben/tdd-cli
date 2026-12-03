@@ -313,7 +313,8 @@ The reverse is reported too. When the last cycle closes, by `tdd advance` or by 
 `tdd cycle skip`, any path the plan declares that no commit since `run start` touched is
 recorded in one `declared_file_untouched` event. The declared paths are a delivered
 cycle's `files` or `stub_expected`, written from the repository or the project root,
-and `ancillary_files`. A commit made by hand counts, and so does removing or renaming
+and `ancillary_files`. An `ancillary_files` entry also counts as touched when a commit
+touched any path under it. A commit made by hand counts, and so does removing or renaming
 the file. Paths git ignores are left out. The `complete` reply names the paths and asks
 for a `tdd note` on why each was not needed. A plan may over-declare, so this blocks
 nothing.

@@ -676,7 +676,13 @@ class Engine:
         every_form = sorted(set().union(*forms.values()))
         seen = gitutil.paths_committed_since(self.worktree, start_sha)
         seen |= gitutil.ignored_paths(self.worktree, every_form)
-        untouched = sorted(p for p, f in forms.items() if not f & seen)
+        # An ancillary entry also counts once a path under it was committed (#283).
+        covered = {
+            p
+            for p in self.ancillary_files
+            if any(staging.covered_by_ancillary(s, [p]) for s in seen)
+        }
+        untouched = sorted(p for p, f in forms.items() if not f & seen and p not in covered)
         if untouched:
             self.ledger.event(
                 self.run["id"], None, "declared_file_untouched", json.dumps(untouched)

@@ -458,9 +458,10 @@ annotation_keys: ["literal_detail_handlers_kept"]
   last cycle closes, by `tdd advance` (whether the run completes or blocks) or by
   `tdd cycle skip`, the tool takes every declared path. These are each delivered cycle's
   `files` and `stub_expected`, read as written and under each of the cycle's project
-  roots, and `ancillary_files`. It drops the paths git's ignore rules match, and those
-  that any commit from `run.start_sha` to `HEAD` touched, a removal or rename included.
-  What is left, as the plan writes it, is recorded in one run-level
+  roots, and `ancillary_files`. An `ancillary_files` entry also counts as touched when a
+  commit touched any path it covers (R9.13; #283). It drops the paths git's ignore rules
+  match, and those that any commit from `run.start_sha` to `HEAD` touched, a removal or
+  rename included. What is left, as the plan writes it, is recorded in one run-level
   `declared_file_untouched` event. The `complete` reply names it and asks for a closing
   note on why each path was not needed. It blocks nothing. The friction log's Plan
   fidelity section carries ``- **Declared but untouched:** `<path>` `` in each cycle that

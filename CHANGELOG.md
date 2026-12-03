@@ -64,6 +64,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   and every path under it, as an artifact's `path` does, so a plan can declare files
   whose names exist only after the cycle runs by their directory. Entries are normalised
   first: `events/` and `./events` are `events`, and `./docs/x.md` matches `docs/x.md`.
+  Such an entry is no longer reported `declared_file_untouched` once a file under it is
+  committed.
 
 ## [0.19.0] - 2026-11-08
 
