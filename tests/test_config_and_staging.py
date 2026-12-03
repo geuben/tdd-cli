@@ -399,6 +399,25 @@ def test_a_wildcard_test_path_classifies_edits_as_tests_not_implementation(cfg):
     assert out.implementation == ["ws/crates/dd-bridge/src/adapter/config.rs"]
 
 
+def test_on_a_shared_root_a_file_is_a_test_if_any_project_there_declares_it(cfg):
+    """`frontend` and `e2e` share the root `frontend`, and `frontend` is defined first.
+    Each declares only its own tests, and a file either one declares is a test in a cycle
+    of either (#287)."""
+    tests = {
+        (rel, project): staging.classify(
+            cfg, {rel}, [project], declared(projects=[project]), set()
+        ).tests
+        for rel in ("frontend/services/a.test.ts", "frontend/e2e/login.spec.ts")
+        for project in ("frontend", "e2e")
+    }
+    assert tests == {
+        ("frontend/services/a.test.ts", "frontend"): ["frontend/services/a.test.ts"],
+        ("frontend/services/a.test.ts", "e2e"): ["frontend/services/a.test.ts"],
+        ("frontend/e2e/login.spec.ts", "frontend"): ["frontend/e2e/login.spec.ts"],
+        ("frontend/e2e/login.spec.ts", "e2e"): ["frontend/e2e/login.spec.ts"],
+    }
+
+
 def test_flaky_reruns_must_be_a_non_negative_integer(tmp_path):
     messages = []
     for value in ("-1", "1.5", '"1"', "true"):
