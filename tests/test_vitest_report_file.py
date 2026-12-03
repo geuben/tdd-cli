@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import sys
+import tempfile
 from pathlib import Path
 
 from tddcli import adapters
@@ -42,3 +44,16 @@ def test_a_report_on_stdout_is_read_when_the_output_file_holds_none(tmp_path):
         "stdout": (None, [A_WORKS], [A_BREAKS]),
         "empty": (None, [A_WORKS], [A_BREAKS]),
     }
+
+
+def test_a_report_written_only_to_the_output_file_is_read_and_removed(tmp_path, monkeypatch):
+    scratch = tmp_path / "tmp"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    verdict = _adapter(tmp_path / "repo", "file").run()
+    assert (verdict.error, verdict.passed, verdict.failed, sorted(os.listdir(scratch))) == (
+        None,
+        [A_WORKS],
+        [A_BREAKS],
+        [],
+    )

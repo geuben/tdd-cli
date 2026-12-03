@@ -16,7 +16,7 @@ reported by `run`: a collect/run disagreement no real runner produces on purpose
 
 `FAKE_VITEST_REPORT` picks where `run` puts the report: `stdout` (the default) ignores
 `--outputFile.json`; `empty` leaves an empty file at its path. Both print the report on
-stdout.
+stdout. `file` is the vitest 5 shape: the report goes only to the flag's path.
 """
 
 from __future__ import annotations
@@ -123,6 +123,11 @@ def main(argv: list[str]) -> int:
         ],
     }
     mode = os.environ.get("FAKE_VITEST_REPORT", "stdout")
+    if mode == "file":
+        if output_file is not None:
+            Path(output_file).write_text(json.dumps(report))
+            print(f"JSON report written to {output_file}")
+        return 1 if failed else 0
     if mode == "empty" and output_file is not None:
         Path(output_file).write_text("")
     print(json.dumps(report))
