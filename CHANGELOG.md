@@ -44,7 +44,13 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   pin cycle, or a cycle that passed on arrival, as "Sensitivity verified". It now needs a
   `check` that made the target fail. A `check` whose mutation did not make the target fail
   no longer counts either. It records nothing on the check, so a later check that does not
-  bite cannot undo an earlier one that did.
+  bite cannot undo an earlier one that did. `tdd sensitivity end` after no biting check
+  still restores the tree, but replies `ok: false`, `error: "no sensitivity check made the
+  target fail — nothing is verified"` and `next_action` `run_sensitivity_check`, not
+  "Restored and verified". With the ledger service the fix is complete only once the host
+  and its guests both run this release. Mixed versions refuse nothing, but an older host
+  still accepts `begin` then `end`, and an older guest still records a check that did not
+  bite.
 
 ## [0.19.0] - 2026-11-08
 

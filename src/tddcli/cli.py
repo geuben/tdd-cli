@@ -1655,6 +1655,20 @@ def cmd_sensitivity(args) -> Envelope:
                 " hand before continuing.",
             ),
         )
+    completed = ledger.completed_sensitivity(cycle["id"])
+    if completed is None or completed["id"] != open_check["id"]:
+        return Envelope(
+            ok=False,
+            error="no sensitivity check made the target fail — nothing is verified",
+            run={"id": run["id"], "cycle": cycle["ordinal"]},
+            result={"restored": to_restore, "restored_ok": True},
+            next_action=NextAction(
+                Verb.RUN_SENSITIVITY_CHECK,
+                "Restored. No check made the target fail, so this cycle still needs a verified"
+                " sensitivity check: `tdd sensitivity begin`, mutate the behaviour under test,"
+                " `tdd sensitivity check`, then `tdd sensitivity end`.",
+            ),
+        )
     return Envelope(
         run={"id": run["id"], "cycle": cycle["ordinal"]},
         result={"restored": to_restore, "restored_ok": True},
