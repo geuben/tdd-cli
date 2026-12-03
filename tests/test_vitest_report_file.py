@@ -16,6 +16,14 @@ from tddcli import config as config_mod
 FAKE = f"{shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).parent / 'fake_vitest.py'))}"
 A_WORKS = "frontend::src/a.test.ts > a works"
 A_BREAKS = "frontend::src/a.test.ts > a breaks"
+B_WORKS = "frontend::src/contract/b.test.ts > b works"
+OVERRIDE = (
+    "\n[[project.frontend.override]]\n"
+    'pattern         = "src/contract/"\n'
+    f"test_command    = {json.dumps(FAKE + ' run src/contract/b.test.ts')}\n"
+    f"collect_command = {json.dumps(FAKE + ' list src/contract/b.test.ts')}\n"
+    'env             = { FAKE_VITEST_REPORT = "stdout" }\n'
+)
 
 
 def _adapter(root: Path, mode: str, extra: str = ""):
@@ -57,3 +65,8 @@ def test_a_report_written_only_to_the_output_file_is_read_and_removed(tmp_path, 
         [A_BREAKS],
         [],
     )
+
+
+def test_each_suite_invocation_reads_only_its_own_report(tmp_path):
+    verdict = _adapter(tmp_path / "repo", "file", OVERRIDE).run()
+    assert (verdict.error, sorted(verdict.passed)) == (None, [A_WORKS, B_WORKS])
