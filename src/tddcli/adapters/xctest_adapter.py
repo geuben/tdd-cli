@@ -13,6 +13,12 @@ fails the *build*, not the run.  Mapping that to `not_collected` gives Swift
 the same "stub before RED" discipline the tool already enforces for Python
 (import error) and TypeScript (suite compile error): write a compiling stub,
 then observe an assertion failure; the compile error is *not* the RED.
+`xcodebuild test` does not print `** BUILD FAILED **` when the build fails: it
+prints the compiler's `error:` lines, `Testing cancelled because the build
+failed.` and `** TEST FAILED **`. So any run that exits non-zero without running
+a test case is `not_collected`, its `error:` lines the failure; a run without a
+target sets `error`. A run that exits 0 without one leaves the target
+`not_found` (adoption, R8.9).
 
 Collection strategy (R10.3):
   Batch — `xcodebuild test -enumerate-tests` (Xcode 16+), parsing
@@ -264,7 +270,7 @@ class XCTestAdapter(Adapter):
         verdict.duration_ms = self.last_suite_ms
         combined = out + "\n" + err
 
-        if _BUILD_FAILED_RE.search(combined):
+        if _BUILD_FAILED_RE.search(combined) or (code != 0 and not _CASE_RE.search(combined)):
             build_errors = self._build_errors(combined)
             if target is not None:
                 verdict.target_outcome = NOT_COLLECTED
