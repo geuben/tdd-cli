@@ -323,7 +323,7 @@ def test_enumerate_tests_returns_none_when_no_ids_parsed(tmp_path):
 
 def test_grep_extracts_ids_from_swift_file(tmp_path):
     adapter = make_adapter(tmp_path)
-    swift = write_swift(
+    write_swift(
         tmp_path / "native-ios" / "AppTests" / "PollCadenceTests.swift",
         """\
 import XCTest
@@ -338,7 +338,8 @@ class PollCadenceTests: XCTestCase {
 }
 """,
     )
-    ids = adapter._grep_swift_tests(swift, "AppTests")
+    with patch.object(type(adapter), "_enumerate_tests", return_value=None):
+        ids = adapter.collect().tests
     assert "native-ios::AppTests/PollCadenceTests/testPollIntervalScalesOnlyUnderE2E" in ids
     assert "native-ios::AppTests/PollCadenceTests/testScaledIntervalIsFlooredAtOneSecond" in ids
 

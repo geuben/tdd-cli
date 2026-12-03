@@ -17,10 +17,12 @@ then observe an assertion failure; the compile error is *not* the RED.
 Collection strategy (R10.3):
   Batch — `xcodebuild test -enumerate-tests` (Xcode 16+), parsing
            `BundleName/ClassName/testMethodName` lines from its output.
-  Per-file fallback — grep `class Foo: XCTestCase` and `func testBar()` from
-           Swift source files, deriving the bundle name from `-scheme` in
-           `test_command`.  One uncollectable file is recorded against itself
-           and cannot destroy the rest of the set.
+  Source-scan fallback — read every Swift file under `test_paths`, then keep
+           each class whose superclass chain reaches `XCTestCase` through the
+           classes those files declare, with the `func testBar()` methods in
+           its body or its extensions.  The bundle name comes from `-scheme` in
+           `test_command`.  One unreadable file is recorded against itself and
+           cannot destroy the rest of the set.
 
 Config (`tdd.toml`):
 
@@ -157,6 +159,24 @@ def _parse_swift(text: str) -> tuple[dict[str, str | None], dict[str, list[str]]
     return classes, methods
 
 
+def _is_test_class(name: str, classes: dict[str, str | None]) -> bool:
+    """Whether `name`'s superclass chain, through `classes`, reaches a root.
+
+    A superclass that is neither a root nor declared ends the chain, and so
+    does a cycle (`class A: B`, `class B: A`), which a mid-edit tree can hold.
+    """
+    seen: set[str] = set()
+    while name in classes and name not in seen:
+        seen.add(name)
+        superclass = classes[name]
+        if superclass is None:
+            return False
+        if _ROOT_RE.fullmatch(superclass):
+            return True
+        name = superclass
+    return False
+
+
 def _id_from_run_match(m: re.Match) -> str:
     """Build a `Bundle/Class/method` string from a _CASE_RE match."""
     bundle, class_, method, _ = m.groups()
@@ -229,16 +249,10 @@ class XCTestAdapter(Adapter):
             result.tests = batch
             return result
 
-        # Per-file fallback: grep Swift source files
-        bundle = self._bundle_from_test_command()
-        for path in self._test_files():
-            rel = str(path.relative_to(self.root))
-            try:
-                ids = self._grep_swift_tests(path, bundle)
-                result.tests |= ids
-            except OSError as exc:
-                result.failed_files[rel] = str(exc)
-
+        # Fallback: scan the Swift sources
+        targets, unreadable = self._scan_swift_sources()
+        result.tests = {self.qualify(native) for native in targets}
+        result.failed_files.update(unreadable)
         return result
 
     def _enumerate_tests(self) -> set[str] | None:
@@ -262,33 +276,45 @@ class XCTestAdapter(Adapter):
         }
         return ids if ids else None
 
-    def _grep_swift_tests(self, path: Path, bundle: str) -> set[str]:
-        """Extract test ids from a Swift source file without running xcodebuild.
+    def _scan_swift_sources(self) -> tuple[dict[str, list[str]], dict[str, str]]:
+        """Find test ids in the Swift sources under `test_paths`, without xcodebuild.
 
-        Finds every `class Foo: XCTestCase` and the `func testBar()` methods
-        declared in its body or an `extension Foo` body in the same file,
-        forming `bundle/Foo/testBar` ids.  Comments and string literals are
-        skipped.  The batch path is authoritative; this is a fallback.
+        Reads every file once, then keeps each class whose superclass chain
+        reaches a root (`…XCTestCase`) through classes declared in those files.
+        A class's tests are the `func testBar()` methods in its body or in an
+        `extension` of it, in any file.  Returns the map from native id to the
+        project-root-relative files declaring it, and the files that could not
+        be read (each recorded against itself alone).  The batch path is
+        authoritative; this is a fallback.
         """
-        classes, methods = _parse_swift(path.read_text(encoding="utf-8", errors="replace"))
-        return {
-            self.qualify(f"{bundle}/{class_}/{method}")
-            for class_, sup in classes.items()
-            if sup is not None and _ROOT_RE.fullmatch(sup)
-            for method in methods.get(class_, [])
-        }
+        classes: dict[str, str | None] = {}
+        declared: dict[str, list[tuple[str, str]]] = {}  # type -> (method, file)
+        unreadable: dict[str, str] = {}
+        for path in self._test_files():
+            rel = str(path.relative_to(self.root))
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError as exc:
+                unreadable[rel] = str(exc)
+                continue
+            file_classes, file_methods = _parse_swift(text)
+            classes.update(file_classes)
+            for type_, methods in file_methods.items():
+                declared.setdefault(type_, []).extend((m, rel) for m in methods)
+
+        bundle = self._bundle_from_test_command()
+        targets: dict[str, list[str]] = {}
+        for class_ in classes:
+            if not _is_test_class(class_, classes):
+                continue
+            for method, rel in declared.get(class_, []):
+                files = targets.setdefault(f"{bundle}/{class_}/{method}", [])
+                if rel not in files:
+                    files.append(rel)
+        return targets, unreadable
 
     def scan_target_paths(self) -> dict[str, list[str]]:
-        bundle = self._bundle_from_test_command()
-        result: dict[str, list[str]] = {}
-        for path in self._test_files():
-            try:
-                for qualified_id in self._grep_swift_tests(path, bundle):
-                    native = self.strip(qualified_id)
-                    result.setdefault(native, []).append(str(path.relative_to(self.root)))
-            except OSError:
-                pass
-        return result
+        return self._scan_swift_sources()[0]
 
     # The base collect() calls these three; xctest overrides collect() entirely.
     def _collect_invocations(self):

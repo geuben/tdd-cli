@@ -1010,7 +1010,11 @@ Adapter.typecheck(project)               -> GateResult
   Adapters whose grammar does not carry a path (gradle `pkg.Class/method`, xctest
   `Bundle/Class/method`) return a dict mapping each native id to the list of project-root-relative
   source files that declare it; an empty dict means the source directories were scanned but no
-  matching tests were found. The base `Adapter` returns `None`; only adapters that scan sources
+  matching tests were found. xctest reads every Swift file under `test_paths` before deciding: a
+  test class is one whose superclass chain, followed through the classes those files declare,
+  reaches a class named `…XCTestCase`, and its tests are the `func test…(` methods declared
+  directly in its body or in an `extension` of it, in any of those files. Its collection fallback
+  lists the same ids (#281). The base `Adapter` returns `None`; only adapters that scan sources
   override this hook.
 - **R10.7** `collectable()` is a single **whole-suite** `--collect-only` (pytest) / `vitest list`
   (vitest) probe used only by `tdd doctor` (§8.1, issues #3/#5). `collect()` now opens with the

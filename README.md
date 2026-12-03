@@ -477,9 +477,11 @@ test_command = "./gradlew testDebugUnitTest"
 The `xctest` adapter drives Swift and Objective-C projects through `xcodebuild`. Test ids
 use xcodebuild's own `-only-testing:` format — `BundleName/ClassName/testMethodName` — so
 a single XCTest can be driven through RED → GREEN without any id translation. Collection
-prefers `xcodebuild test -enumerate-tests` (Xcode 16+) and falls back to grepping
-`class Foo: XCTestCase` / `func testBar()` out of the Swift sources under `test_paths`,
-deriving the bundle name from `-scheme`. As with gradle, a *build* failure maps to
+prefers `xcodebuild test -enumerate-tests` (Xcode 16+) and falls back to scanning the
+Swift sources under `test_paths`. A test class there is any class whose superclass chain
+reaches `XCTestCase` through classes declared in those files, so
+`class OrderTests: StoreTestCase` counts when `StoreTestCase` does, and its tests are the
+`func test…()` methods in its body or its extensions, deriving the bundle name from `-scheme`. As with gradle, a *build* failure maps to
 `not_collected` rather than `failed`, so a stub referencing a missing symbol is not
 mistaken for RED.
 
