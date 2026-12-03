@@ -469,3 +469,17 @@ def test_a_run_that_exits_0_with_no_test_case_leaves_the_target_to_adoption(repo
         "write_implementation",
         "/fake/NewTests.swift:1: error: -[AppTests.NewTests testRenamed] : XCTAssertTrue failed",
     )
+
+
+def test_a_compile_error_under_xcodebuild_test_asks_for_a_stub_with_the_error(repo_xctest):
+    plan = write_plan(repo_xctest, NEW_CASE_PLAN)
+    assert run_cli(repo_xctest, "plan", "register", plan)["ok"]
+    assert run_cli(repo_xctest, "run", "start", "--plan", plan)["ok"]
+    (repo_xctest / "ios" / "AppTests" / "NewTests.swift").write_text(
+        "case: NewTests/testNew = fail\nerror: cannot find 'newThing' in scope\n"
+    )
+    reply = run_cli(repo_xctest, "advance")
+    assert (reply["next_action"]["verb"], reply["result"].get("failure")) == (
+        "create_stub",
+        "/fake/NewTests.swift:1:1: error: cannot find 'newThing' in scope",
+    )
