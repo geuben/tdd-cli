@@ -42,7 +42,9 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   `advance` used to leave `SENSITIVITY_REQUIRED` after any `tdd sensitivity end` whose
   restore was byte-identical. So `begin` then `end`, with no `check` in between, closed a
   pin cycle, or a cycle that passed on arrival, as "Sensitivity verified". It now needs a
-  `check` that made the target fail.
+  `check` that made the target fail. A `check` whose mutation did not make the target fail
+  no longer counts either. It records nothing on the check, so a later check that does not
+  bite cannot undo an earlier one that did.
 
 ## [0.19.0] - 2026-11-08
 
