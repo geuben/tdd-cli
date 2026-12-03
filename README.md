@@ -146,6 +146,9 @@ nothing of the override config, and the mismatch is refused at `tdd run start`, 
 mid-cycle. For the whole-suite listing tdd appends `--json` to each vitest collect command
 (the default and every override's) and reads each test's file from vitest's JSON, so a
 collect command must not carry `--json` itself: `vitest list --json --json` prints nothing.
+Suite runs are read from a file: tdd appends `--reporter=json --outputFile.json=<temp
+file>` to each test command and reads vitest's report from that file, or from stdout when
+the file holds none. A vitest config needs no reporter settings for tdd, on vitest 4 or 5.
 The override-isolation check in `tdd doctor` reads the same JSON listing, and a listing it
 cannot read fails the check, naming the command it ran.
 
