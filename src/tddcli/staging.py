@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -106,9 +106,12 @@ def classify(
     return out
 
 
-def paths_for_phase(phase: str, classification: Classification) -> list[str]:
+def paths_for_phase(
+    phase: str, classification: Classification, *, new_ancillary: Collection[str] = ()
+) -> list[str]:
     if phase == RED:
-        return sorted(classification.tests + classification.stubs)
+        # an ancillary path absent from HEAD is what the test reads, not implementation (#275)
+        return sorted(classification.tests + classification.stubs + list(new_ancillary))
     if phase == PIN:
         return sorted(classification.tests)
     # GREEN and REFACTOR take everything authored inside the cycle's projects.

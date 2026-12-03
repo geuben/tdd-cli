@@ -138,7 +138,11 @@ def _stage_and_commit(
                 "undeclared_file_touched",
                 _detail,
             )
-    paths = staging.paths_for_phase(phase, classification)
+    new_ancillary: list[str] = []
+    if phase == staging.RED and classification.ancillary:
+        at_head = gitutil.tracked_at_head(engine.worktree, classification.ancillary)
+        new_ancillary = [p for p in classification.ancillary if p not in at_head]
+    paths = staging.paths_for_phase(phase, classification, new_ancillary=new_ancillary)
     if phase == staging.RED:
         # The RED verdict ran on this tree; name what its commit leaves out (#234).
         left = sorted(set(changed) - set(paths) - set(classification.ignored))

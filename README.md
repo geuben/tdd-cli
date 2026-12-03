@@ -269,13 +269,15 @@ no declared cycle uses, a duplicate name or a mapping with no scope fails regist
 touch outside any registered project root (cross-project ripples, companion documents).
 Paths are hash-frozen with the plan blob like all other front-matter. A changed path that
 matches the list is classified as *declared* — no `undeclared_file_touched` event fires —
-and is staged into the GREEN/REFACTOR phase commit alongside the cycle's own files. A path
-not on the list still fires `undeclared_file_touched` exactly as today. A cycle can also
-declare a path outside its own project roots, under another project or under none, in its
-`files`. That path is the cycle's implementation: it is staged in the GREEN and REFACTOR
-commits and fires no `undeclared_file_touched`. It may be written from the repository root
-or from one of the cycle's project roots. A path in the cycle's `stub_expected` outside its
-roots is a stub and joins the RED commit.
+and is staged into the GREEN and REFACTOR commits alongside the cycle's own files. A
+declared path absent from `HEAD`, such as a fixture the RED test reads, is also staged into
+the RED commit, so that commit reproduces its recorded failure. A path not on the list
+still fires `undeclared_file_touched` exactly as today. A cycle can also declare a path
+outside its own project roots, under another project or under none, in its `files`. That
+path is the cycle's implementation: it is staged in the GREEN and REFACTOR commits and
+fires no `undeclared_file_touched`. It may be written from the repository root or from one
+of the cycle's project roots. A path in the cycle's `stub_expected` outside its roots is a
+stub and joins the RED commit.
 
 `reference_paths` — a plan-level list of repo-root-relative paths the run must not write:
 golden or reference files produced independently of the code under test, which a test

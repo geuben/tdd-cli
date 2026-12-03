@@ -27,6 +27,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   The path may be written from the repository root or from one of the cycle's project roots.
   A path the cycle's `stub_expected` names outside its roots is a stub and joins the RED
   commit.
+- **A new `ancillary_files` path joins the RED commit** (#275). An ancillary path absent
+  from `HEAD`, such as a fixture the RED test reads, is now staged in the RED commit, so
+  the commit reproduces its recorded failure and `red_on_dirty_tree` no longer names it.
+  An ancillary path already at `HEAD` still waits for GREEN.
 - **xctest suite runs are timed** (#265). The xctest adapter recorded every suite run as
   0 ms, so `tdd metrics` left xctest time out of `time.suite_s`, `suite_share`,
   `by_phase`, `by_project` and each cycle's `suite_s`, and `tdd doctor`'s timeout check
