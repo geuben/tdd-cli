@@ -109,11 +109,11 @@ def classify(
 def paths_for_phase(
     phase: str, classification: Classification, *, new_ancillary: Collection[str] = ()
 ) -> list[str]:
+    # RED and PIN take an ancillary path absent from HEAD too: a fixture the test reads (#275)
     if phase == RED:
-        # an ancillary path absent from HEAD is what the test reads, not implementation (#275)
-        return sorted(classification.tests + classification.stubs + list(new_ancillary))
+        return sorted([*classification.tests, *classification.stubs, *new_ancillary])
     if phase == PIN:
-        return sorted(classification.tests + list(new_ancillary))
+        return sorted([*classification.tests, *new_ancillary])
     # GREEN and REFACTOR take everything authored inside the cycle's projects.
     return sorted(
         classification.tests
