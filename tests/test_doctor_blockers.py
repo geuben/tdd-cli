@@ -51,7 +51,7 @@ def test_dirt_outside_every_declared_root_does_not_block(repo):
     (repo / ".claude").mkdir()
     (repo / ".claude" / "settings.json").write_text("{}\n")
 
-    clean = _check(run_cli(repo, "doctor"), "worktree clean")
+    clean = _check(run_cli(repo, "doctor", "--all"), "worktree clean")
     assert clean["ok"] is True, clean
     # Reported, not enforced — a human still wants to know the tree is not pristine.
     assert "tasks/fix-406-proxy-ws-forwarding.md" in clean["detail"]
@@ -66,7 +66,7 @@ def test_doctors_own_probe_residue_does_not_block(repo):
     (repo / "backend" / "__pycache__").mkdir()
     (repo / "backend" / "__pycache__" / "app.pyc").write_text("")
 
-    clean = _check(run_cli(repo, "doctor"), "worktree clean")
+    clean = _check(run_cli(repo, "doctor", "--all"), "worktree clean")
     assert clean["ok"] is True, clean
 
 
@@ -138,7 +138,8 @@ def test_an_artifact_needs_only_one_of_check_or_regenerate(repo):
     _with_artifact(repo, hook='regenerate = "true"')
 
     assert (
-        _check(run_cli(repo, "doctor"), "artifact openapi: has check or regenerate")["ok"] is True
+        _check(run_cli(repo, "doctor", "--all"), "artifact openapi: has check or regenerate")["ok"]
+        is True
     )
 
     _check_only = repo / "tdd.toml"
@@ -147,7 +148,8 @@ def test_an_artifact_needs_only_one_of_check_or_regenerate(repo):
     git(repo, "commit", "-q", "-m", "swap regenerate for check")
 
     assert (
-        _check(run_cli(repo, "doctor"), "artifact openapi: has check or regenerate")["ok"] is True
+        _check(run_cli(repo, "doctor", "--all"), "artifact openapi: has check or regenerate")["ok"]
+        is True
     )
 
 
@@ -189,7 +191,7 @@ def test_doctor_notes_a_virtual_env_outside_every_project_root(repo, tmp_path, m
             monkeypatch.delenv("VIRTUAL_ENV", raising=False)
         else:
             monkeypatch.setenv("VIRTUAL_ENV", str(venv))
-        out = run_cli(repo, "doctor")
+        out = run_cli(repo, "doctor", "--all")
         seen[case] = [c for c in out["result"]["checks"] if c["check"] == "VIRTUAL_ENV"]
 
     assert seen == {

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from tddcli import adapters
 from tddcli import config as config_mod
 from tddcli.adapters.base import GateResult
 from tddcli.adapters.vitest_adapter import VitestAdapter
@@ -26,6 +27,204 @@ LIST_OUTPUT = """\
 contexts/__tests__/AuthContext.test.tsx > initial load — no stored token > starts loading then becomes unauthenticated
 contexts/__tests__/AuthContext.test.tsx > initial load — valid stored token > restores session from stored token
 contexts/__tests__/AuthContext.test.tsx > logout > clears the stored token
+"""
+
+# Verbatim from vitest 4.1.11: npx vitest run --reporter=json
+WHOLE_SUITE_REPORT = r"""
+{
+  "numTotalTestSuites": 4,
+  "numPassedTestSuites": 1,
+  "numFailedTestSuites": 3,
+  "numPendingTestSuites": 0,
+  "numTotalTests": 3,
+  "numPassedTests": 2,
+  "numFailedTests": 1,
+  "numPendingTests": 0,
+  "numTodoTests": 0,
+  "snapshot": {
+    "added": 0,
+    "failure": false,
+    "filesAdded": 0,
+    "filesRemoved": 0,
+    "filesRemovedList": [],
+    "filesUnmatched": 0,
+    "filesUpdated": 0,
+    "matched": 0,
+    "total": 0,
+    "unchecked": 0,
+    "uncheckedKeysByFile": [],
+    "unmatched": 0,
+    "updated": 0,
+    "didUpdate": false
+  },
+  "startTime": 1796246156394,
+  "success": false,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [
+            "adds"
+          ],
+          "fullName": "adds one and one",
+          "status": "passed",
+          "title": "one and one",
+          "duration": 307.420875,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "adds"
+          ],
+          "fullName": "adds fails",
+          "status": "failed",
+          "title": "fails",
+          "duration": 2.3139170000000036,
+          "failureMessages": [
+            "AssertionError: expected 1 to be 2 // Object.is equality\n    at /tmp/vt/src/a.test.ts:4:33\n    at file:///tmp/vt/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///tmp/vt/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///tmp/vt/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///tmp/vt/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///tmp/vt/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///tmp/vt/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)\n    at file:///tmp/vt/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64"
+          ],
+          "meta": {},
+          "tags": []
+        }
+      ],
+      "startTime": 1796246156475,
+      "endTime": 1796246156784.314,
+      "status": "failed",
+      "message": "",
+      "name": "/tmp/vt/src/a.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [],
+          "fullName": "slow",
+          "status": "passed",
+          "title": "slow",
+          "duration": 505.675208,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        }
+      ],
+      "startTime": 1796246156475,
+      "endTime": 1796246156980.6753,
+      "status": "passed",
+      "message": "",
+      "name": "/tmp/vt/src/b.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1796246156394,
+      "endTime": 1796246156394,
+      "status": "failed",
+      "message": "No test suite found in file /tmp/vt/src/broken.test.ts",
+      "name": "/tmp/vt/src/broken.test.ts"
+    }
+  ]
+}
+"""
+
+# Verbatim from vitest 4.1.11: npx vitest run --reporter=json src/a.test.ts -t '^adds one and one$'
+TARGET_ONLY_REPORT = r"""
+{
+  "numTotalTestSuites": 2,
+  "numPassedTestSuites": 2,
+  "numFailedTestSuites": 0,
+  "numPendingTestSuites": 0,
+  "numTotalTests": 2,
+  "numPassedTests": 1,
+  "numFailedTests": 0,
+  "numPendingTests": 1,
+  "numTodoTests": 0,
+  "snapshot": {
+    "added": 0,
+    "failure": false,
+    "filesAdded": 0,
+    "filesRemoved": 0,
+    "filesRemovedList": [],
+    "filesUnmatched": 0,
+    "filesUpdated": 0,
+    "matched": 0,
+    "total": 0,
+    "unchecked": 0,
+    "uncheckedKeysByFile": [],
+    "unmatched": 0,
+    "updated": 0,
+    "didUpdate": false
+  },
+  "startTime": 1796246163750,
+  "success": true,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [
+            "adds"
+          ],
+          "fullName": "adds one and one",
+          "status": "passed",
+          "title": "one and one",
+          "duration": 310.68,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "adds"
+          ],
+          "fullName": "adds fails",
+          "status": "skipped",
+          "title": "fails",
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        }
+      ],
+      "startTime": 1796246163820,
+      "endTime": 1796246164130.68,
+      "status": "passed",
+      "message": "",
+      "name": "/tmp/vt/src/a.test.ts"
+    }
+  ]
+}
+"""
+
+# Verbatim from vitest 4.1.11: npx vitest run --reporter=json src/none.test.ts
+NO_TEST_FILES_REPORT = r"""
+{
+  "numTotalTestSuites": 0,
+  "numPassedTestSuites": 0,
+  "numFailedTestSuites": 0,
+  "numPendingTestSuites": 0,
+  "numTotalTests": 0,
+  "numPassedTests": 0,
+  "numFailedTests": 0,
+  "numPendingTests": 0,
+  "numTodoTests": 0,
+  "snapshot": {
+    "added": 0,
+    "failure": false,
+    "filesAdded": 0,
+    "filesRemoved": 0,
+    "filesRemovedList": [],
+    "filesUnmatched": 0,
+    "filesUpdated": 0,
+    "matched": 0,
+    "total": 0,
+    "unchecked": 0,
+    "uncheckedKeysByFile": [],
+    "unmatched": 0,
+    "updated": 0,
+    "didUpdate": false
+  },
+  "startTime": 1796246164399,
+  "success": false,
+  "testResults": []
+}
 """
 
 
@@ -193,3 +392,21 @@ def test_a_listing_that_prints_nothing_names_its_command_and_exit(tmp_path):
         output="`sh -c 'exit 3'` exited 3 with no output\n\n"
         "`sh -c 'exit 4'` exited 4 with no output",
     )
+
+
+def test_run_reads_the_suite_duration_from_a_real_json_report(tmp_path, monkeypatch):
+    adapter = adapter_for(tmp_path)
+    outputs = [
+        (1, WHOLE_SUITE_REPORT, ""),
+        (0, TARGET_ONLY_REPORT, ""),
+        (1, NO_TEST_FILES_REPORT, ""),
+    ]
+    monkeypatch.setattr(adapters.base, "run_command", lambda *a, **k: outputs.pop(0))
+
+    found = {
+        "whole suite": adapter.run().duration_ms,
+        "target only": adapter.run().duration_ms,
+        "no test files": adapter.run().duration_ms,
+    }
+
+    assert found == {"whole suite": 586, "target only": 380, "no test files": 0}

@@ -6,6 +6,74 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`tdd plan register` lints the plan's blocker kinds** (#286). A declared plan whose text
+  names a `tdd blocker --kind` that `tdd blocker` rejects (`environment`, say) is refused with
+  `reason: "blocker_kind_lint"`, `findings` (`line`, `kind`, `text`) and `valid_kinds`. Each
+  `|`-separated alternative, bare or in `<a|b>`, is checked; `<kind>`, `--kind --detail` and
+  `...` are placeholders. `tdd run start` does the same, reading the plan as committed at
+  HEAD. `examples/plan.md` and the `tdd-handoff` template now name only accepted kinds.
+
+### Changed
+
+- **`tdd doctor` lists only the failing checks by default** (#253). `result.checks` now
+  holds only checks with `ok: false`, each with its `detail` and `project`. On a healthy
+  repo it is `[]`. A new `result.checks_run` counts every check doctor ran.
+  `healthy`, `mode`, `projects`, `ok`, the exit code and `next_action` are unchanged.
+  `tdd doctor --all` lists every check, as before. That includes the notices that always
+  pass (`executor identity`, `VIRTUAL_ENV`, `ledger isolation`, `driving skill
+  version`), so anything that reads a passing check needs `--all`. `command_timing`
+  stays off unless `TDD_TIMING=1`, with or without `--all`. In split mode, upgrade the
+  runner's install with or before the agent's: an older runner rejects `--all`.
+
+### Fixed
+
+- **vitest suite runs are timed** (#302). The vitest adapter read a top-level `duration`
+  that vitest's JSON report does not have, so it recorded every suite run as 0 ms.
+  `tdd metrics` then left vitest time out of `time.suite_s`, `suite_share`, `by_phase`,
+  `by_project` and each cycle's `suite_s`, the friction log's `## Time` section showed
+  0% suite time for vitest projects, and `tdd doctor`'s timeout check never saw a vitest
+  run. Each run now records the span vitest reports, from its `startTime` to the last
+  file's `endTime`.
+- **Split mode's late baseline probe is readable by the runner** (#274). A close sweep that
+  reached a project with no baseline, and `tdd resume --unblock --accept-failures`, failed with
+  `worktree_unreadable`: the probe worktree was a mode-700 directory in the agent's
+  `TMPDIR`, which the runner cannot enter. It is now made under `/tmp`, with the mode a
+  directory gets under the agent's umask, never group- or world-writable. Other temporary
+  directories the agent's commands use stay mode 700. Single-user mode is unchanged.
+- **xctest suite runs are timed** (#265). The xctest adapter recorded every suite run as
+  0 ms, so `tdd metrics` left xctest time out of `time.suite_s`, `suite_share`,
+  `by_phase`, `by_project` and each cycle's `suite_s`, and `tdd doctor`'s timeout check
+  never saw an xctest run. It now records each run's time, a failed build's included.
+  No adapter counts time spent waiting for a `lease` as suite time, so an xctest
+  project's recorded duration compares with its `timeout`. The gradle and cargo adapters
+  used to count it, so a run that waited for a named lease reports less suite time than
+  before.
+- **A `git mv` reaches staging and classification as its two paths** (#258). A staged
+  rename used to reach tdd as one path, `old -> new`. Inside a project root a phase commit
+  handed it to `git add` and the `advance` failed; outside every root it was flagged
+  `undeclared_file_touched` as one undeclared path. tdd now reads `git status` with rename
+  detection off, so a rename or copy is the old path's removal and the new path's
+  addition, each classified and staged on its own. The `git reset -q` and `tdd advance
+  --retry` workaround is no longer needed. `advance`'s `result.staged`, and the files the
+  ledger records for the commit, name both paths of a rename. A path with a space or a
+  non-ASCII character is no longer C-quoted. It used to be taken for a path outside every
+  project, flagged `undeclared_file_touched` and left out of the commit.
+- **A sensitivity check counts only when its mutation made the target fail** (#272).
+  `advance` used to leave `SENSITIVITY_REQUIRED` after any `tdd sensitivity end` whose
+  restore was byte-identical. So `begin` then `end`, with no `check` in between, closed a
+  pin cycle, or a cycle that passed on arrival, as "Sensitivity verified". It now needs a
+  `check` that made the target fail. A `check` whose mutation did not make the target fail
+  no longer counts either. It records nothing on the check, so a later check that does not
+  bite cannot undo an earlier one that did. `tdd sensitivity end` after no biting check
+  still restores the tree, but replies `ok: false`, `error: "no sensitivity check made the
+  target fail — nothing is verified"` and `next_action` `run_sensitivity_check`, not
+  "Restored and verified". With the ledger service the fix is complete only once the host
+  and its guests both run this release. Mixed versions refuse nothing, but an older host
+  still accepts `begin` then `end`, and an older guest still records a check that did not
+  bite.
+
 ## [0.19.0] - 2026-11-08
 
 ### Added

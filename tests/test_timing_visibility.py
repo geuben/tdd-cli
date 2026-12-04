@@ -202,3 +202,10 @@ def test_parallel_baselines_report_how_many_files_fell_to_the_loop(repo, capsys,
         if line["project"] == "backend"
     )
     assert backend.get("per_file_collects") == 3, backend
+
+
+def test_doctor_writes_no_command_timing_unless_asked_for(repo, capsys, monkeypatch):
+    """Issue #253: `tdd doctor 2>&1` stays short. Neither mode turns timing on."""
+    monkeypatch.delenv(base.TIMING_ENV, raising=False)
+    oks = [run_cli(repo, "doctor")["ok"], run_cli(repo, "doctor", "--all")["ok"]]
+    assert (oks, _lines(capsys.readouterr().err, "command_timing")) == ([True, True], [])

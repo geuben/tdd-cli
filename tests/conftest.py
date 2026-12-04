@@ -317,6 +317,34 @@ def repo_vitest(tmp_path, ledger_home, _repo_templates):
     return root
 
 
+FAKE_XCODEBUILD = Path(__file__).parent / "fake_xcodebuild.py"
+
+
+def _build_repo_xctest(root: Path) -> None:
+    (root / "ios" / "AppTests").mkdir(parents=True)
+    fake = f"{shlex.quote(sys.executable)} {shlex.quote(str(FAKE_XCODEBUILD))}"
+    (root / "tdd.toml").write_text(
+        "[project.ios]\n"
+        'root         = "ios"\n'
+        'adapter      = "xctest"\n'
+        'test_paths   = ["AppTests/"]\n'
+        f"test_command = {json.dumps(fake + ' test -scheme AppTests')}\n"
+        "lint         = []\n"
+        "typecheck    = []\n"
+    )
+    (root / "ios" / "AppTests" / "SmokeTests.swift").write_text(
+        "case: SmokeTests/testSmoke = pass\n"
+    )
+
+
+@pytest.fixture
+def repo_xctest(tmp_path, ledger_home, _repo_templates):
+    """A git repo with one xctest project, `ios`, driven by `fake_xcodebuild.py`."""
+    root = tmp_path / "workspace"
+    shutil.copytree(_repo_templates("repo_xctest", _build_repo_xctest), root, symlinks=True)
+    return root
+
+
 @pytest.fixture
 def repo_multi(repo, ledger_home):
     """`repo` plus an empty vitest `frontend` (a `package.json`, no test files).

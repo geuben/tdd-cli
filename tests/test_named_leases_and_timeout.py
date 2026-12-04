@@ -425,7 +425,7 @@ def test_doctor_timeout_check_passes_when_timeout_is_sufficient(repo, ledger_hom
     ledger = Ledger(repo)
     _insert_invocation(ledger, "backend", 30000)
 
-    out = run_cli(repo, "doctor")
+    out = run_cli(repo, "doctor", "--all")
     timeout_checks = [
         c for c in out["result"]["checks"] if c["check"] == "timeout exceeds known baseline"
     ]

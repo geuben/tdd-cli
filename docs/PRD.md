@@ -126,8 +126,9 @@ When resolution yields `unknown`, `run start` emits an `executor_unknown` integr
 (detail = the reason) and includes `executor_warning` in the success envelope so the gap is
 visible at the moment it can still be fixed.
 
-`tdd doctor` reports an informational `executor identity` check (always `ok: true`) showing
-`<source>: <model>`, plus the reason when the source is `unknown`.
+`tdd doctor --all` lists an informational `executor identity` check (always `ok: true`) showing
+`<source>: <model>`, plus the reason when the source is `unknown`. Plain `tdd doctor` lists
+failing checks only (#253).
 
 - **R5.1** The transcript lookup is isolated behind a single resolver so an undocumented format
   change breaks one function, not the tool.
@@ -163,7 +164,7 @@ One execution of one project's test suite. **Never overwritten; append-only.**
 | `other_failures` | after baseline subtraction (§9.2) |
 | `others_observed` | `1` when the run could see failures outside the target; `0` for a target-only run (R9.1a), whose `other_failures` is `[]` because nothing else ran, not because nothing else failed |
 | `lint_outcome`, `typecheck_outcome` | per §9.4 |
-| `duration_ms`, `started_at` | |
+| `duration_ms`, `started_at` | `duration_ms`: how long the suite ran, as the runner reports it (pytest, vitest) or as the command's wall time (cargo, exec, gradle, xctest). Time spent waiting for a `lease` is not counted, so it compares with `timeout` (#265) |
 
 Invocation count per cycle is `COUNT(*)`, segmented by phase — never a stored counter.
 
@@ -216,7 +217,7 @@ was taken on a tree that differs from the RED commit (#234). It leaves out paths
 
 ### Blocker
 Typed: `regression`, `target_unfixable`, `bad_red`, `plan_defect`, `tooling`, `context_exhausted`,
-`pre_existing_failure`, `reference_path_touched`.
+`pre_existing_failure`, `no_baseline_for_project`, `reference_path_touched`.
 
 `reference_path_touched` is raised by the tool, not filed with `tdd blocker`: the run changed a
 path its plan declares read-only (R7.11a).
@@ -477,6 +478,12 @@ annotation_keys: ["literal_detail_handlers_kept"]
   `commit_pin` and `commit_refactor` for pin cycles, `commit_refactor` for refactor
   cycles. Any other is malformed (R7.10), even beside a valid key, because a key the run
   never reads breaks R9.17 without a word. The refusal names the key to use (#231).
+- **R7.10b** A declared plan's text is linted for blocker kinds at `tdd plan register` and at
+  `tdd run start` (#286). Every `blocker --kind <x>` (or `--kind=<x>`) on a line is read; each
+  `|`-separated alternative, bare or inside `<a|b>`, must be a kind `tdd blocker` accepts, while
+  `<kind>`, `--kind --detail` and `--kind ...` are placeholders and are not checked. A rejected
+  kind refuses with `reason: "blocker_kind_lint"`, `findings` (`line`, `kind`, `text`) and
+  `valid_kinds`. Undeclared plans are not linted (R7.9).
 - **R7.11** Editing front-matter mid-run changes the plan blob and raises `plan_blob_changed`,
   which is the backstop against escaping a contract by corrupting it.
 - **R7.11a** `reference_paths` (top-level, optional) lists repo-relative paths the run must not
@@ -567,13 +574,13 @@ commands emit `confirm_cycle_applicable` instead — the recovery action is `tdd
 | Command | Behaviour |
 |---|---|
 | `tdd init [--skill <harness> [--update-skill]]` | scaffold `tdd.toml` from detected projects, for human review; `--skill claude-code` also writes the driving skill, its hooks and (when absent) `.claude/settings.json` from the installed copies, and `--update-skill` replaces harness files that differ |
-| `tdd doctor` | preflight: registry valid, adapters runnable, reporters installed, worktree resolvable, no stale report artifacts, tree clean enough. `ok` mirrors `healthy` (cycle 17) — a failing check is a non-zero exit, not `ok: true` with `healthy: false` buried in `result` |
+| `tdd doctor [--all]` | preflight: registry valid, adapters runnable, reporters installed, worktree resolvable, no stale report artifacts, tree clean enough. `ok` mirrors `healthy` (cycle 17) — a failing check is a non-zero exit, not `ok: true` with `healthy: false` buried in `result`. By default `result.checks` lists only the failing checks, each with its `detail` and `project`; `--all` lists every check (#253). `result.checks_run` counts the checks run, in both modes. `healthy`, `mode`, `projects`, `ok`, the exit code and `next_action` are the same in both, and `--all` does not turn on `command_timing` (R8.4: `TDD_TIMING` is the switch) |
 
 **"Clean enough"** is scoped, not absolute: `worktree clean` fails only on dirt a run
 would read — a declared project root, a declared artifact path, or `tdd.toml` — with
 `config.is_ignored` excluding build residue (including the `.venv`/`node_modules`
 doctor's own probes write). Dirt anywhere else is named in the passing check's
-`detail` and left alone. Absolute cleanliness blocked agents on unrelated notes and
+`detail`, visible with `--all`, and left alone. Absolute cleanliness blocked agents on unrelated notes and
 editor settings.
 
 **Every failing check carries a `detail` naming what to fix**, enforced by the
@@ -583,16 +590,16 @@ one has no move left but to re-run doctor and read the same output again.
 
 When `VIRTUAL_ENV` is set in the agent's environment (in split mode, the one the client sends
 the runner, since the suites run with it), doctor records an informational `VIRTUAL_ENV` check (always
-`ok: true`). It names the project whose root holds the environment, or warns that the variable
+`ok: true`, so listed with `--all`). It names the project whose root holds the environment, or warns that the variable
 points outside every project root in `tdd.toml` and was inherited from whatever launched the
 shell, so a runner that honours it would run the suite in another environment (issue #99).
 
 ### 8.2 Registration
 | Command | Behaviour |
 |---|---|
-| `tdd plan register <path>` | parse front-matter, resolve plan blob at HEAD, lint declared targets (grammar + root-prefix rules), store contract. Refuses with `reason: "target_lint"` and a `findings` list when any target can't match a collected id — e.g. pytest target missing `::`, vitest missing ` > `, gradle/xctest wrong separator, or target path that duplicates the project's `root`. Recovery: fix the spelling (the finding often carries a `suggestion`), or for a genuinely nested root path, create the directory first (the filesystem-existence check then exempts it). |
+| `tdd plan register <path>` | parse front-matter, resolve plan blob at HEAD, lint declared targets (grammar + root-prefix rules), store contract. Refuses with `reason: "target_lint"` and a `findings` list when any target can't match a collected id — e.g. pytest target missing `::`, vitest missing ` > `, gradle/xctest wrong separator, or target path that duplicates the project's `root`. Recovery: fix the spelling (the finding often carries a `suggestion`), or for a genuinely nested root path, create the directory first (the filesystem-existence check then exempts it). It then refuses with `reason: "blocker_kind_lint"` when the plan's text names a `tdd blocker --kind` that `tdd blocker` rejects (R7.10b); recovery is to name a kind from `valid_kinds`. |
 | `tdd plan paths <path>` | resolve every test id in the plan (from `test:` and `modifies_tests:` fields) to a repository-relative file path. Prints a human table by default; `--json` returns the envelope. Ids that cannot be resolved (no path in id grammar, id absent from scanned sources, or ambiguous across multiple files) appear in an `unresolved` list with a `reason`; the command still exits successfully so callers can act on partial results. |
-| `tdd run start --plan <path\|id>` | re-lints the stored contract's declared targets against the *current* `tdd.toml` (catching root/adapter drift since registration) before claiming the worktree — refuses with `reason: "target_lint"` if findings appear; refuses with `reason: "plan_already_delivered"`, `prior_run_id` (the earliest such run) and `ended_at` if a completed run of any contract registered under the same plan path exists in this source's ledger, before anything is claimed or run (blocked, abandoned and refused runs do not count; there is no override: to deliver the plan again, register a copy under a new path); then creates run, captures executor identity from environment, captures per-project baselines, verifies artifact freshness, opens cycle 1 |
+| `tdd run start --plan <path\|id>` | re-lints the stored contract's declared targets against the *current* `tdd.toml` (catching root/adapter drift since registration) before claiming the worktree — refuses with `reason: "target_lint"` if findings appear; re-lints the plan's blocker kinds as committed at HEAD and refuses with `reason: "blocker_kind_lint"` (R7.10b; a plan no longer at HEAD is not linted); refuses with `reason: "plan_already_delivered"`, `prior_run_id` (the earliest such run) and `ended_at` if a completed run of any contract registered under the same plan path exists in this source's ledger, before anything is claimed or run (blocked, abandoned and refused runs do not count; there is no override: to deliver the plan again, register a copy under a new path); then creates run, captures executor identity from environment, captures per-project baselines, verifies artifact freshness, opens cycle 1 |
 
 ### 8.3 The loop
 | Command | Behaviour |
@@ -645,11 +652,13 @@ For the passed-on-arrival case, which occurred in 4 of 8 executed cycles in the 
 | Command | Behaviour |
 |---|---|
 | `tdd sensitivity begin` | record `git diff` and the untracked-file set as the reference state |
-| `tdd sensitivity check` | run the suite with the agent's mutation in place; require the target to now fail; record the mutation diff and the observed failure; each adapter extracts a one-line `target_evidence` (the assertion line, not runner noise), stored in `sensitivity_check.evidence_line` (schema v7) and rendered as the `observed:` snippet in the friction log |
-| `tdd sensitivity end` | `git checkout --` the mutated tracked paths, then assert the resulting `git diff` is byte-identical to the reference; emit `restore_mismatch` on any difference |
+| `tdd sensitivity check` | run the suite with the agent's mutation in place; require the target to now fail; when it does, record the mutation diff and the observed failure (a check that does not make it fail records nothing, so a later one cannot undo an earlier one that did, #272); each adapter extracts a one-line `target_evidence` (the assertion line, not runner noise), stored in `sensitivity_check.evidence_line` (schema v7) and rendered as the `observed:` snippet in the friction log |
+| `tdd sensitivity end` | `git checkout --` the mutated tracked paths, then assert the resulting `git diff` is byte-identical to the reference; emit `restore_mismatch` on any difference; when no `check` since `begin` made the target fail, still restore, but reply `ok: false` with `run_sensitivity_check` instead of reporting the check verified (#272) |
 
 - **R8.4** A cycle that passed on arrival cannot reach `CLOSED` without a completed sensitivity
-  check or an explicit annotated waiver.
+  check or an explicit annotated waiver. A sensitivity check is completed only when a
+  `tdd sensitivity check` between its `begin` and its `end` made the target fail, and its `end`
+  verified the restore. `begin` then `end` alone completes nothing (#272).
 - **R8.5** The reference state is a recorded diff, not a stash. At a passed-on-arrival the RED test
   is written but uncommitted, so the tree is legitimately dirty; restoration must return to *that*
   state, never to HEAD, and must never touch the uncommitted test.
@@ -868,6 +877,9 @@ The CLI stages; it never delegates staging to the agent, and it never runs `git 
   - **GREEN commit** — all other modified files within the cycle's project roots, since the RED
     commit.
   - **REFACTOR commit** — as GREEN; skipped without error if nothing changed.
+  A rename or copy is two paths here, the old path's removal and the new path's addition,
+  each classified on its own: the tool reads `git status` with rename detection off (#258).
+  Paths are read NUL-separated (`-z`), so none is C-quoted.
 - **R9.14** If the RED commit's staged set would contain a file that is neither a test nor a
   declared stub, that is the "implementation written during RED" violation. It is detected here,
   exactly, in both languages, with no source parsing.
@@ -1107,8 +1119,8 @@ depend on any of them being installed.
   cross-worktree metrics a `GROUP BY` rather than a merge.
 - **R13.3a** The "per-user data directory" is the directory of whoever runs `tdd`. On a
   single-user install that is the agent's own account: the ledger is outside the worktree and
-  no further out of reach than that, and `tdd doctor` must say so (`mode: single`, the
-  `ledger isolation` notice) rather than claim isolation.
+  no further out of reach than that, and `tdd doctor` must say so (`mode: single` in every reply,
+  and the `ledger isolation` notice, listed with `--all`) rather than claim isolation.
 - **R13.10** **Split mode.** A machine with `/etc/tdd-cli/runner.toml` has a *runner* account
   that owns the ledger in a mode-700 directory and ignores the caller's `TDD_LEDGER_HOME`. Every
   other account is a *client*: its `tdd` answers `docs` and `init` itself and forwards every

@@ -149,7 +149,7 @@ Then repeat until `next_action.terminal` is true: read `next_action.verb`, do ex
 what it says, run `tdd advance`.
 
 If a cycle no longer matches the codebase, do not improvise around it:
-`tdd cycle skip --reason "..."` or `tdd blocker --kind plan_codebase_conflict --detail "..."`.
+`tdd cycle skip --reason "..."` or `tdd blocker --kind plan_defect --detail "..."`.
 
 ## Done-criteria
 
