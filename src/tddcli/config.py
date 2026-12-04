@@ -224,6 +224,13 @@ class Config:
                 best = proj
         return best
 
+    def is_test_file(self, rel_path: str) -> bool:
+        """R7.4 — a file is a test if any project sharing its owner's root declares it one."""
+        owner = self.owning_project(rel_path)
+        if owner is None:
+            return False
+        return any(p.is_test_file(rel_path) for p in self.projects.values() if p.root == owner.root)
+
     def is_generated(self, rel_path: str) -> bool:
         """R7.7 — generated output is excluded from authorship accounting."""
         return any(art.owns(rel_path) for art in self.artifacts.values() if art.generated)

@@ -102,7 +102,7 @@ def classify(
             else:
                 out.outside.append(rel)
             continue
-        if owner.is_test_file(rel):
+        if config.is_test_file(rel):
             out.tests.append(rel)
         elif rel in stub_forms:
             out.stubs.append(rel)
