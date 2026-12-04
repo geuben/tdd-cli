@@ -29,6 +29,18 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **xctest: a compile error under `xcodebuild test` is `not_collected`, not `not_found`**
+  (#285). `xcodebuild test` does not print `** BUILD FAILED **` when the build fails. It
+  prints the compiler's `error:` lines, `Testing cancelled because the build failed.` and
+  `** TEST FAILED **`. The xctest adapter missed that, reported the target `not_found`, and
+  `advance` replied "Write the failing test" with no error text. A run that exits
+  non-zero before any test case runs is now `not_collected`: `advance` replies
+  `create_stub`, with the compiler's `error:` lines in `result.failure`. A run without a
+  target sets them as its `error`, so `run start` refuses a broken build with
+  `reason: "baseline_unreadable"` and the compiler's lines, where it used to refuse it as
+  a baseline that executed no tests, without saying why. When no `error:` line explains it,
+  such as a simulator that fails its launch preflight, the failure is the command, its exit
+  code and its output.
 - **A path listed in `ancillary_files` is committed even under a `generated = true`
   artifact** (#284). It used to be classified as generated output, which no phase commit
   stages, and an artifact whose `regenerate` hook reproduces the file byte for byte is

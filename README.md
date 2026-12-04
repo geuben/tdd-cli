@@ -506,7 +506,10 @@ reaches `XCTestCase` through classes declared in those files, so
 `func test…()` methods in its body, its extensions, or the classes it inherits from. The
 bundle name comes from `-scheme`. As with gradle, a *build* failure maps to
 `not_collected` rather than `failed`, so a stub referencing a missing symbol is not
-mistaken for RED.
+mistaken for RED. So is any run that exits non-zero before a test case runs, which is how
+`xcodebuild test` reports a failed build: the failure is the compiler's `error:` lines, or,
+when there are none (a simulator that fails its launch preflight), the command, its exit
+code and its output.
 
 `test_command` is required here — the adapter cannot guess the scheme, destination, or
 derived-data path. It appends `-only-testing:` for targeted runs and `-enumerate-tests`

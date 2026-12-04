@@ -3,7 +3,10 @@
 xctest adapter can be driven end to end without Xcode.
 
 Every `*.swift` under the cwd declares its cases one per line:
-`case: <Class>/<testMethod> = pass | fail`.
+`case: <Class>/<testMethod> = pass | fail`. A line `error: <message>` breaks the build: every
+invocation then prints that compiler error the way `xcodebuild test` does when the build fails
+(no test case runs, `Testing cancelled because the build failed.`, `** TEST FAILED **`) and
+exits 65.
 """
 
 from __future__ import annotations
@@ -14,6 +17,7 @@ import time
 from pathlib import Path
 
 CASE = re.compile(r"^case:\s*(?P<class_>\w+)/(?P<method>\w+)\s*=\s*(?P<status>pass|fail)\s*$")
+BUILD_ERROR = re.compile(r"^error:\s*(?P<message>.+)$")
 
 SUITE_SECONDS = 0.2
 
@@ -28,10 +32,26 @@ def _cases(root: Path) -> list[tuple[str, str, str]]:
     return found
 
 
+def _build_errors(root: Path) -> list[str]:
+    found = []
+    for path in sorted(root.rglob("*.swift")):
+        for line in path.read_text().splitlines():
+            match = BUILD_ERROR.match(line.strip())
+            if match:
+                found.append(f"/fake/{path.name}:1:1: error: {match['message']}")
+    return found
+
+
 def main(argv: list[str]) -> int:
     bundle = argv[argv.index("-scheme") + 1]
     only = [a.removeprefix("-only-testing:") for a in argv if a.startswith("-only-testing:")]
     cases = _cases(Path.cwd())
+    errors = _build_errors(Path.cwd())
+    if errors:
+        print("\n".join(errors))
+        print("Testing cancelled because the build failed.")
+        print("** TEST FAILED **")
+        return 65
 
     if "-enumerate-tests" in argv:
         for class_, method, _status in cases:

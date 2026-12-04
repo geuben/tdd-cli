@@ -2,7 +2,8 @@
 
 All tests run without Xcode installed: they exercise the parsing and
 command-construction logic against fake output strings, exactly as
-test_vitest_adapter.py tests vitest parsing with captured vitest output.
+test_vitest_adapter.py tests vitest parsing with captured vitest output, or drive the CLI
+end to end through `fake_xcodebuild.py`.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
+from conftest import git, run_cli, write_plan
 from tddcli import config as config_mod
 from tddcli.adapters.base import FAILED, NOT_COLLECTED, NOT_FOUND, PASSED
 from tddcli.adapters.xctest_adapter import _CASE_RE, _ENUMERATE_LINE_RE, XCTestAdapter
@@ -693,3 +695,95 @@ def test_the_scan_reads_nested_comments_escapes_and_unclosed_strings(tmp_path):
             "AppTests/EdgeTests/testLast": ["AppTests/EdgeTests.swift"],
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# run() — a run in which no test case ran (#285)
+# ---------------------------------------------------------------------------
+
+NEW_CASE_PLAN = """---
+cycles:
+  - n: 1
+    project: ios
+    title: "a new xctest case"
+    test: "AppTests/NewTests/testNew"
+---
+# Plan
+"""
+
+COMMAND = (
+    "xcodebuild test -project App.xcodeproj -scheme AppTests"
+    " -destination 'platform=iOS Simulator,name=App-Unit'"
+)
+
+PREFLIGHT_FAILED_OUTPUT = """\
+Testing failed:
+\tAppTests: Failed to prepare device 'App-Unit' for impending launch.
+
+** TEST FAILED **
+"""
+
+
+def test_a_run_that_exits_0_with_no_test_case_leaves_the_target_to_adoption(repo_xctest):
+    plan = write_plan(repo_xctest, NEW_CASE_PLAN)
+    assert run_cli(repo_xctest, "plan", "register", plan)["ok"]
+    assert run_cli(repo_xctest, "run", "start", "--plan", plan)["ok"]
+    (repo_xctest / "ios" / "AppTests" / "NewTests.swift").write_text(
+        "case: NewTests/testRenamed = fail\n"
+    )
+    reply = run_cli(repo_xctest, "advance")
+    assert (reply["next_action"]["verb"], reply["result"].get("failure")) == (
+        "write_implementation",
+        "/fake/NewTests.swift:1: error: -[AppTests.NewTests testRenamed] : XCTAssertTrue failed",
+    )
+
+
+def test_a_compile_error_under_xcodebuild_test_asks_for_a_stub_with_the_error(repo_xctest):
+    plan = write_plan(repo_xctest, NEW_CASE_PLAN)
+    assert run_cli(repo_xctest, "plan", "register", plan)["ok"]
+    assert run_cli(repo_xctest, "run", "start", "--plan", plan)["ok"]
+    (repo_xctest / "ios" / "AppTests" / "NewTests.swift").write_text(
+        "case: NewTests/testNew = fail\nerror: cannot find 'newThing' in scope\n"
+    )
+    reply = run_cli(repo_xctest, "advance")
+    assert (reply["next_action"]["verb"], reply["result"].get("failure")) == (
+        "create_stub",
+        "/fake/NewTests.swift:1:1: error: cannot find 'newThing' in scope",
+    )
+
+
+def test_run_start_refuses_a_broken_xcodebuild_test_build_with_its_error(repo_xctest):
+    (repo_xctest / "ios" / "AppTests" / "SmokeTests.swift").write_text(
+        "class SmokeTests: XCTestCase {\n"
+        "    func testSmoke() {}\n"
+        "}\n"
+        "case: SmokeTests/testSmoke = pass\n"
+        "error: cannot find 'smoke' in scope\n"
+    )
+    git(repo_xctest, "add", "-A")
+    git(repo_xctest, "commit", "-q", "-m", "break the build")
+    plan = write_plan(repo_xctest, NEW_CASE_PLAN)
+    assert run_cli(repo_xctest, "plan", "register", plan)["ok"]
+    reply = run_cli(repo_xctest, "run", "start", "--plan", plan)
+    assert (reply["result"].get("reason"), reply["result"].get("projects")) == (
+        "baseline_unreadable",
+        [
+            {
+                "project": "ios",
+                "defect": "/fake/SmokeTests.swift:1:1: error: cannot find 'smoke' in scope",
+            }
+        ],
+    )
+
+
+def test_a_run_in_which_no_test_case_ran_says_why(tmp_path):
+    adapter = make_adapter(tmp_path)
+    target = "native-ios::AppTests/PollCadenceTests/testPollIntervalScalesOnlyUnderE2E"
+    with patch.object(type(adapter), "_run_suite", return_value=(65, PREFLIGHT_FAILED_OUTPUT, "")):
+        targeted = adapter.run(target)
+        untargeted = adapter.run()
+    reason = f"`{COMMAND}` exited 65: {PREFLIGHT_FAILED_OUTPUT.strip()}"
+    assert {
+        "target": (targeted.target_outcome, targeted.target_failure),
+        "no target": untargeted.error,
+    } == {"target": (NOT_COLLECTED, reason), "no target": reason}
