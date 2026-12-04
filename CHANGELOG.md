@@ -29,6 +29,18 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **A cycle's `files` outside its project roots are committed** (#275). A path a cycle's
+  `files` names outside the cycle's project roots, under another project or under none,
+  is now that cycle's implementation. It is staged in the GREEN and REFACTOR commits and
+  fires no `undeclared_file_touched`. Before, it was flagged and left out of every commit.
+  The path may be written from the repository root or from one of the cycle's project roots.
+  A path the cycle's `stub_expected` names outside its roots is a stub and joins the RED
+  commit.
+- **A new `ancillary_files` path joins the RED commit** (#275). An ancillary path absent
+  from `HEAD`, such as a fixture the RED test reads, is now staged in the RED commit, so
+  the commit reproduces its recorded failure and `red_on_dirty_tree` no longer names it.
+  An ancillary path already at `HEAD` still waits for GREEN. The same holds for a pin
+  cycle's PIN commit.
 - **`tdd sensitivity check` counts a mutation that stops pytest starting** (#276). A
   mutation that made `conftest.py` fail to import left no JSON report, and the check
   replied "the test pins nothing", telling the executor to change a correct test. Once a

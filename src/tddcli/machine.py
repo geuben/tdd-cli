@@ -670,9 +670,7 @@ class Engine:
                 continue
             roots = self.roots(cycle.projects)
             for p in [*cycle.files, *cycle.stub_expected]:
-                forms.setdefault(p, set()).update(
-                    {os.path.normpath(p)} | {os.path.normpath(os.path.join(r, p)) for r in roots}
-                )
+                forms.setdefault(p, set()).update(staging.path_forms(p, roots))
         every_form = sorted(set().union(*forms.values()))
         seen = gitutil.paths_committed_since(self.worktree, start_sha)
         seen |= gitutil.ignored_paths(self.worktree, every_form)
