@@ -29,6 +29,12 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **vitest 5 suites are read** (#278). The vitest adapter read each suite's JSON report
+  only from stdout, where vitest 5 does not print it, so `tdd run start` refused a
+  vitest 5 project ("produced no JSON output") unless its `vitest.config` turned on the
+  json reporter's `stdout: true` for tdd. Every suite and target run now appends
+  `--outputFile.json=<temp file>` and reads the report from that file, or from stdout when
+  the file holds none, so that workaround is no longer needed.
 - **A cycle's `files` outside its project roots are committed** (#275). A path a cycle's
   `files` names outside the cycle's project roots, under another project or under none,
   is now that cycle's implementation. It is staged in the GREEN and REFACTOR commits and

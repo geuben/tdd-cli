@@ -975,7 +975,10 @@ Adapter.typecheck(project)               -> GateResult
 - **R10.1** `pytest` and `vitest` adapters ship in v1; `detox`/Playwright is a v2 adapter.
 - **R10.2** Adapters own runner-specific failure modes: pytest collection errors must be reported
   as `not_collected` and never conflated with an unmatched identifier; vitest's non-JSON stdout
-  preamble must be handled.
+  preamble must be handled. The vitest adapter appends `--outputFile.json=<temp file>` to every
+  suite and target invocation, after `--reporter=json`, and reads the report from that file,
+  falling back to the first JSON object on stdout when the file holds none. vitest 5 does not
+  print the report on stdout. Each invocation gets its own file, removed afterwards (#278).
 - **R10.3** `collect()` runs **one invocation per declared suite** (the default plus each
   override). A **successful batch — one that lists at least one test — is authoritative for its
   own suite's files**: every file that suite owns (`override_for` names it, or none for the

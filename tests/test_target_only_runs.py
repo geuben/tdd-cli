@@ -7,6 +7,7 @@ about pytest, not about our parsing. vitest's command is captured instead; its
 
 from __future__ import annotations
 
+import re
 from unittest.mock import patch
 
 from tddcli import config as config_mod
@@ -112,7 +113,7 @@ def _captured_vitest_run(adapter, target, target_only=True):
     seen = []
 
     def capture(cmd, env=None, timeout=None):
-        seen.append((cmd, env))
+        seen.append((re.sub(r"--outputFile\.json=\S+", "--outputFile.json=<tmp>", cmd), env))
         return (0, '{"testResults": []}', "")
 
     with patch.object(VitestAdapter, "_run_suite", side_effect=capture):
@@ -126,7 +127,7 @@ def test_a_vitest_run_with_a_target_but_not_target_only_has_no_name_filter(tmp_p
         _vitest(tmp_path), "frontend::src/a.test.ts > outer > adds (1+1)", target_only=False
     )
 
-    assert [c for c, _ in seen] == ["npx vitest run --reporter=json"]
+    assert [c for c, _ in seen] == ["npx vitest run --reporter=json --outputFile.json=<tmp>"]
 
 
 def test_a_target_only_vitest_run_selects_the_file_and_an_anchored_name(tmp_path):
@@ -135,6 +136,7 @@ def test_a_target_only_vitest_run_selects_the_file_and_an_anchored_name(tmp_path
 
     assert [c for c, _ in seen] == [
         "npx vitest run --reporter=json src/a.test.ts -t '^outer adds \\(1\\+1\\)$'"
+        " --outputFile.json=<tmp>"
     ]
 
 
@@ -154,7 +156,8 @@ def test_a_target_only_vitest_run_uses_the_owning_override(tmp_path):
 
     assert seen == [
         (
-            "npx vitest run --config c.ts --reporter=json src/__contract__/x.test.ts -t '^works$'",
+            "npx vitest run --config c.ts --reporter=json src/__contract__/x.test.ts -t '^works$'"
+            " --outputFile.json=<tmp>",
             {"API_URL": "x"},
         )
     ]

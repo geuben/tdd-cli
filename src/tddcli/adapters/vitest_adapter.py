@@ -5,7 +5,9 @@ space-joined ancestorTitles plus the test title. Root-relative matches the pytes
 adapter's nodeids and — decisively — `Engine._qualify`, which strips the project
 root from plan declarations; a worktree-relative id here can never equal a
 declared target. vitest may prefix its JSON with non-JSON lines, so the payload
-is located rather than assumed (R10.2).
+is located rather than assumed (R10.2). The report is read from a file named with
+`--outputFile.json`, fresh for each invocation, and from stdout only when that file holds
+none: vitest 5's json reporter does not print it there (#278).
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import os
 import shlex
 from pathlib import Path
 
+from .. import actor
 from .base import (
     FAILED,
     NOT_COLLECTED,
@@ -160,6 +163,27 @@ class VitestAdapter(Adapter):
             )
         ]
 
+    def _suite_report(self, cmd: str, extra_env: dict[str, str] | None) -> tuple[dict | None, str]:
+        # The report directory belongs to whoever runs the suite, so it is made, read
+        # and removed through the actor: in split mode that is the agent, not us. A
+        # fresh directory per invocation keeps one suite from reading another's report.
+        tmp = actor.current().make_temp_dir("tdd-vitest-")
+        try:
+            report_path = tmp / "report.json"
+            _, out, err = self._run_suite(
+                f"{cmd} --outputFile.json={shlex.quote(str(report_path))}", extra_env
+            )
+            # vitest 5 writes the report only to the file; a runner or wrapper that
+            # prints it on stdout instead leaves the file missing or empty.
+            report = _extract_json(actor.current().read_text(report_path) or "")
+            if report is None:
+                report = _extract_json(out)
+            if report is None:
+                return None, f"`{cmd}` produced no JSON output: {(err or out)[:500]}"
+            return report, ""
+        finally:
+            actor.current().remove_tree(tmp)
+
     def run(self, target: str | None = None, *, target_only: bool = False) -> Verdict:
         verdict = Verdict(project=self.project.name, adapter=self.name, target=target)
         # Union across the default suite and every override suite (R7.13). A suite
@@ -168,10 +192,9 @@ class VitestAdapter(Adapter):
         suites: list[dict] = []
         suite_ids: list[set[str]] = []
         for cmd, extra_env in self._run_invocations(target, target_only):
-            code, out, err = self._run_suite(cmd, extra_env)
-            report = _extract_json(out)
+            report, error = self._suite_report(cmd, extra_env)
             if report is None:
-                verdict.error = f"`{cmd}` produced no JSON output: {(err or out)[:500]}"
+                verdict.error = error
                 return verdict
             verdict.duration_ms += _report_duration_ms(report)
             results = report.get("testResults", [])
