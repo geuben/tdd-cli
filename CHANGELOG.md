@@ -6,6 +6,15 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`tdd plan register` lints the plan's blocker kinds** (#286). A declared plan whose text
+  names a `tdd blocker --kind` that `tdd blocker` rejects (`environment`, say) is refused with
+  `reason: "blocker_kind_lint"`, `findings` (`line`, `kind`, `text`) and `valid_kinds`. Each
+  `|`-separated alternative, bare or in `<a|b>`, is checked; `<kind>`, `--kind --detail` and
+  `...` are placeholders. `tdd run start` does the same, reading the plan as committed at
+  HEAD. `examples/plan.md` and the `tdd-handoff` template now name only accepted kinds.
+
 ### Changed
 
 - **`tdd doctor` lists only the failing checks by default** (#253). `result.checks` now
@@ -27,6 +36,60 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   GREEN, and `implementation_during_red` fired on every RED. A file is now a test when any
   project sharing its root declares it one, so the order of the blocks no longer matters,
   and a project need not repeat the others' `test_paths`.
+- **xctest: a compile error under `xcodebuild test` is `not_collected`, not `not_found`**
+  (#285). `xcodebuild test` does not print `** BUILD FAILED **` when the build fails. It
+  prints the compiler's `error:` lines, `Testing cancelled because the build failed.` and
+  `** TEST FAILED **`. The xctest adapter missed that, reported the target `not_found`, and
+  `advance` replied "Write the failing test" with no error text. A run that exits
+  non-zero before any test case runs is now `not_collected`: `advance` replies
+  `create_stub`, with the compiler's `error:` lines in `result.failure`. A run without a
+  target sets them as its `error`, so `run start` refuses a broken build with
+  `reason: "baseline_unreadable"` and the compiler's lines, where it used to refuse it as
+  a baseline that executed no tests, without saying why. When no `error:` line explains it,
+  such as a simulator that fails its launch preflight, the failure is the command, its exit
+  code and its output.
+- **A path listed in `ancillary_files` is committed even under a `generated = true`
+  artifact** (#284). It used to be classified as generated output, which no phase commit
+  stages, and an artifact whose `regenerate` hook reproduces the file byte for byte is
+  never stale, so nothing committed it. The run completed with only a
+  `declared_file_untouched` nudge and the file left untracked. A declared ancillary path
+  now lands in the GREEN or REFACTOR commit of the cycle that wrote it, as the README
+  describes. Undeclared generated output is unaffected. Generated output still dirty or
+  untracked when the last cycle closes is now named once, in a new informational
+  `generated_paths_dirty` event, so a dropped file shows in the friction log.
+- **vitest 5 suites are read** (#278). The vitest adapter read each suite's JSON report
+  only from stdout, where vitest 5 does not print it, so `tdd run start` refused a
+  vitest 5 project ("produced no JSON output") unless its `vitest.config` turned on the
+  json reporter's `stdout: true` for tdd. Every suite and target run now appends
+  `--outputFile.json=<temp file>` and reads the report from that file, or from stdout when
+  the file holds none, so that workaround is no longer needed.
+- **A cycle's `files` outside its project roots are committed** (#275). A path a cycle's
+  `files` names outside the cycle's project roots, under another project or under none,
+  is now that cycle's implementation. It is staged in the GREEN and REFACTOR commits and
+  fires no `undeclared_file_touched`. Before, it was flagged and left out of every commit.
+  The path may be written from the repository root or from one of the cycle's project roots.
+  A path the cycle's `stub_expected` names outside its roots is a stub and joins the RED
+  commit.
+- **A new `ancillary_files` path joins the RED commit** (#275). An ancillary path absent
+  from `HEAD`, such as a fixture the RED test reads, is now staged in the RED commit, so
+  the commit reproduces its recorded failure and `red_on_dirty_tree` no longer names it.
+  An ancillary path already at `HEAD` still waits for GREEN. The same holds for a pin
+  cycle's PIN commit.
+- **`tdd sensitivity check` counts a mutation that stops pytest starting** (#276). A
+  mutation that made `conftest.py` fail to import left no JSON report, and the check
+  replied "the test pins nothing", telling the executor to change a correct test. Once a
+  run in the cycle has reached the target, the check now counts it as making the target
+  fail: the target reads `not_collected` and the runner's message is the observed failure.
+  Before that, the check fails with the runner's message instead. A pytest run that writes
+  no report now keeps the end of its output, where the error is, as well as the start.
+  The check's `observed:` line in the friction log is the error line.
+- **vitest suite runs are timed** (#302). The vitest adapter read a top-level `duration`
+  that vitest's JSON report does not have, so it recorded every suite run as 0 ms.
+  `tdd metrics` then left vitest time out of `time.suite_s`, `suite_share`, `by_phase`,
+  `by_project` and each cycle's `suite_s`, the friction log's `## Time` section showed
+  0% suite time for vitest projects, and `tdd doctor`'s timeout check never saw a vitest
+  run. Each run now records the span vitest reports, from its `startTime` to the last
+  file's `endTime`.
 - **Split mode's late baseline probe is readable by the runner** (#274). A close sweep that
   reached a project with no baseline, and `tdd resume --unblock --accept-failures`, failed with
   `worktree_unreadable`: the probe worktree was a mode-700 directory in the agent's
@@ -64,6 +127,31 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   and its guests both run this release. Mixed versions refuse nothing, but an older host
   still accepts `begin` then `end`, and an older guest still records a check that did not
   bite.
+- **A directory in `ancillary_files` covers the files under it** (#283). An entry such
+  as `events` used to match only a path named exactly `events`. A file the cycle wrote
+  under it, `events/01J9ZK.yaml`, was flagged `undeclared_file_touched`, left out of the
+  phase commit, and blocked the run when it closed. An entry now covers the path it names
+  and every path under it, as an artifact's `path` does, so a plan can declare files
+  whose names exist only after the cycle runs by their directory. Entries are normalised
+  first: `events/` and `./events` are `events`, and `./docs/x.md` matches `docs/x.md`.
+  Such an entry is no longer reported `declared_file_untouched` once a file under it is
+  committed.
+  A failing test in a file an entry covers is a declared file, so it is not rerun as an
+  untouched pre-existing failure.
+- **The xctest source scan finds subclasses of a shared test base, and gives each class only
+  its own tests** (#281). When `xcodebuild -enumerate-tests` lists nothing, collection and
+  `tdd plan paths` scan the Swift sources under `test_paths`. That scan paired every class
+  in a file with every `func test…` in the file, so a file with two test classes produced
+  ids for tests neither class has, and it read class declarations inside comments. Each
+  class now gets the test methods declared in its own body or in an `extension` of it.
+  Comments and string literals are skipped. It also missed every class that subclasses a
+  shared base, such as `class OrderTests: StoreTestCase` where `StoreTestCase:
+  XCTestCase`. Those tests were left
+  out of the baseline, never rerun as untouched failures, and reported
+  `not_found_in_sources` by `tdd plan paths`. A class now counts when its superclass chain
+  reaches `XCTestCase` through classes declared in any file under `test_paths`.
+  A subclass also lists the test methods it inherits, as `xcodebuild` runs them. Each maps
+  to the file that declares it.
 
 ## [0.19.0] - 2026-11-08
 

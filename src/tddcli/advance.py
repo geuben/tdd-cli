@@ -99,6 +99,12 @@ def _sanctioned_stubs(engine: Engine, cycle, implementation: list[str]) -> list[
     return [p for p in implementation if p not in at_head]
 
 
+def _new_ancillary(engine: Engine, ancillary: list[str]) -> list[str]:
+    """The ancillary paths absent from HEAD: a fixture the test reads, not implementation (#275)."""
+    at_head = gitutil.tracked_at_head(engine.worktree, ancillary)
+    return [p for p in ancillary if p not in at_head]
+
+
 def _stage_and_commit(
     engine: Engine, cycle, phase: str, declared
 ) -> tuple[str | None, list[str], staging.Classification]:
@@ -138,7 +144,12 @@ def _stage_and_commit(
                 "undeclared_file_touched",
                 _detail,
             )
-    paths = staging.paths_for_phase(phase, classification)
+    new_ancillary = (
+        _new_ancillary(engine, classification.ancillary)
+        if phase in (staging.RED, staging.PIN)
+        else []
+    )
+    paths = staging.paths_for_phase(phase, classification, new_ancillary=new_ancillary)
     if phase == staging.RED:
         # The RED verdict ran on this tree; name what its commit leaves out (#234).
         left = sorted(set(changed) - set(paths) - set(classification.ignored))

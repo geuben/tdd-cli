@@ -31,6 +31,7 @@ from . import (
     snapshot,
     wire,
 )
+from . import blocker_lint as blocker_lint_mod
 from . import (
     config as config_mod,
 )
@@ -44,9 +45,10 @@ from . import ledger as ledger_mod
 from . import runner as runner_mod
 from . import service as service_mod
 from . import target_lint as target_lint_mod
-from .adapters.base import FAILED, NOT_COLLECTED
+from .adapters.base import FAILED, NOT_COLLECTED, PASSED
 from .advance import advance as do_advance
 from .advance import untouched_sentence
+from .blocker_lint import BLOCKER_KINDS
 from .envelope import (
     ENVELOPE_VERSION,
     VERB_SET_VERSION,
@@ -62,21 +64,6 @@ from .remote import RemoteLedger
 
 BASELINE_MAX_FAILURE_RATIO_DEFAULT = 0.5
 BASELINE_MIN_COLLECTED = 10
-
-BLOCKER_KINDS = {
-    "regression",
-    "target_unfixable",
-    "bad_red",
-    "plan_defect",
-    "tooling",
-    "context_exhausted",
-    # Failing, but not caused by this run — a flake, or something the baseline missed.
-    # Distinct from `regression`, which records a defect the run introduced.
-    "pre_existing_failure",
-    # Failing in a project that was never baselined — not attributable as a regression
-    # (no baseline to subtract) vs. `pre_existing_failure` (baseline exists but missed it).
-    "no_baseline_for_project",
-}
 
 
 def _worktree() -> Path:
@@ -724,6 +711,19 @@ def cmd_doctor(args) -> Envelope:
     )
 
 
+def _blocker_kind_refusal(plan_text: str) -> Envelope | None:
+    """R7.10b — refuse a plan whose text names a `tdd blocker` kind that is never accepted."""
+    findings = blocker_lint_mod.lint_text(plan_text)
+    if not findings:
+        return None
+    return failure(
+        "plan names blocker kinds that `tdd blocker` refuses",
+        reason="blocker_kind_lint",
+        findings=findings,
+        valid_kinds=sorted(BLOCKER_KINDS),
+    )
+
+
 def cmd_plan_register(args) -> Envelope:
     worktree, repo = _locate()
     cfg = config_mod.load(worktree)
@@ -750,6 +750,9 @@ def cmd_plan_register(args) -> Envelope:
                 reason="target_lint",
                 findings=lint_findings,
             )
+        refusal = _blocker_kind_refusal(gitutil.show_at_head(worktree, rel))
+        if refusal:
+            return refusal
 
     existing = ledger.contract_by_blob(rel, parsed.blob_sha)
     if existing:
@@ -999,6 +1002,14 @@ def cmd_run_start(args) -> Envelope:
                 reason="target_lint",
                 findings=lint_findings,
             )
+        # The plan as committed at HEAD is the copy the executor follows (R7.10b).
+        try:
+            plan_text = gitutil.show_at_head(worktree, rel)
+        except gitutil.GitError:
+            plan_text = ""
+        refusal = _blocker_kind_refusal(plan_text)
+        if refusal:
+            return refusal
 
     if declared_cycles and not args.baseline_all:
         declared_names = [p for c in declared_cycles for p in c.projects]
@@ -1608,7 +1619,36 @@ def cmd_sensitivity(args) -> Envelope:
         outcomes, _, verdicts, failure_text = engine.run_projects(
             projects, targets, cycle, "SENSITIVITY", False, target_only=True
         )
+        reached = {
+            row["target_test"]
+            for row in ledger.invocations(cycle["id"])
+            if row["target_outcome"] in (PASSED, FAILED, NOT_COLLECTED)
+        }
+        no_report = None
+        for verdict in verdicts:
+            if verdict.error and verdict.target:
+                failure_text = verdict.error
+                if verdict.target in reached:
+                    outcomes[verdict.target] = NOT_COLLECTED
+                elif no_report is None:
+                    no_report = verdict
+        if no_report is not None:
+            return Envelope(
+                ok=False,
+                error="the suite produced no report under the mutation, and no earlier run in"
+                " this cycle reached the target, so the tool cannot tell the mutation from a"
+                " tooling failure: " + (no_report.error or ""),
+                run={"id": run["id"], "cycle": cycle["ordinal"]},
+                result={"outcomes": outcomes},
+                next_action=NextAction(
+                    Verb.RUN_SENSITIVITY_CHECK,
+                    "Restore with `tdd sensitivity end` and read the runner's message. Until a"
+                    " run in this cycle has reached the target, a suite that does not start"
+                    " under the mutation cannot be told from broken tooling.",
+                ),
+            )
         # A mutation that breaks collection also proves the test depends on the code.
+        # A suite that stops under the mutation is the same case once the cycle reached the target.
         bites = bool(outcomes) and all(o in (FAILED, NOT_COLLECTED) for o in outcomes.values())
         evidence = next((v.target_evidence for v in verdicts if v.target_evidence), "")
         if not bites:
