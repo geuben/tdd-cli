@@ -663,6 +663,12 @@ For the passed-on-arrival case, which occurred in 4 of 8 executed cycles in the 
   is written but uncommitted, so the tree is legitimately dirty; restoration must return to *that*
   state, never to HEAD, and must never touch the uncommitted test.
 - **R8.6** Commits are refused while a sensitivity check is open (R9.19).
+- **R8.6a** A mutation that stops the suite before it reports (pytest's `conftest.py` fails
+  to import, so no JSON report is written) makes the target fail, as breaking collection
+  does: the target reads `not_collected` and the runner's message is the observed failure.
+  This holds once an earlier run in the same cycle has reached the target, which shows the
+  tooling reports without the mutation. Before that, `check` fails with the runner's message
+  instead; it never says the test pins nothing (#276).
 
 ### 8.5 Reporting
 | Command | Behaviour |

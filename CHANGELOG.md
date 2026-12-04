@@ -29,6 +29,14 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **`tdd sensitivity check` counts a mutation that stops pytest starting** (#276). A
+  mutation that made `conftest.py` fail to import left no JSON report, and the check
+  replied "the test pins nothing", telling the executor to change a correct test. Once a
+  run in the cycle has reached the target, the check now counts it as making the target
+  fail: the target reads `not_collected` and the runner's message is the observed failure.
+  Before that, the check fails with the runner's message instead. A pytest run that writes
+  no report now keeps the end of its output, where the error is, as well as the start.
+  The check's `observed:` line in the friction log is the error line.
 - **vitest suite runs are timed** (#302). The vitest adapter read a top-level `duration`
   that vitest's JSON report does not have, so it recorded every suite run as 0 ms.
   `tdd metrics` then left vitest time out of `time.suite_s`, `suite_share`, `by_phase`,
