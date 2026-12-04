@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-04
+
 ### Added
 
 - **`tdd plan register` lints the plan's blocker kinds** (#286). A declared plan whose text
