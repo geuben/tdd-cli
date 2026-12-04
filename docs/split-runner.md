@@ -120,6 +120,11 @@ that rules out `~/Desktop`, `~/Documents` and `~/Downloads`, which are mode 700.
 
 The runner never writes there as itself. Commits, the friction log, sensitivity-check
 restores and temporary probe worktrees are all made as the agent.
+The runner does read a probe worktree, the copy of the start commit a late baseline is
+taken from, so it is made under `/tmp` whatever the agent's `TMPDIR`, with the mode a
+directory gets under the agent's umask but never group- or world-writable (`755` under
+umask `022`, `750` under `027`). On macOS a new directory in `/tmp` belongs to the group
+`wheel`, so there the runner reads it through others' `r-x`: umask `022`.
 
 If a file is unreadable the runner says which, with `reason: "worktree_unreadable"`.
 

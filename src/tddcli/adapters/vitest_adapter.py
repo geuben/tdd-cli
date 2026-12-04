@@ -47,6 +47,20 @@ def _failure_detail(assertion: dict) -> FailureDetail:
     )
 
 
+def _report_duration_ms(report: dict) -> int:
+    """The report's span, from its `startTime` to the last file's `endTime`, in ms.
+
+    vitest's JSON reporter has no top-level `duration`."""
+    start = report.get("startTime")
+    if start is None:
+        return 0
+    end = max(
+        (entry.get("endTime", start) for entry in report.get("testResults", [])),
+        default=start,
+    )
+    return int(end - start)
+
+
 def _extract_json(raw: str) -> dict | None:
     start = raw.find("{")
     while start != -1:
@@ -182,7 +196,7 @@ class VitestAdapter(Adapter):
             if report is None:
                 verdict.error = error
                 return verdict
-            verdict.duration_ms += int(report.get("duration") or 0)
+            verdict.duration_ms += _report_duration_ms(report)
             results = report.get("testResults", [])
             suites.extend(results)
             suite_ids.append(
