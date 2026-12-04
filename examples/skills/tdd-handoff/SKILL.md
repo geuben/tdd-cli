@@ -478,8 +478,10 @@ raise the PR — see Done-criteria below.
   summary line so a moved branch is caught.
 - Map the verbs the plan will actually hit: `run_sensitivity_check` → `tdd sensitivity
   begin|check|end`; `annotate_cycle` → `tdd annotate --key --value` (name this plan's keys);
-  `resolve_blocker` → `tdd blocker --kind --detail` (list the kinds); `confirm_cycle_applicable`
-  on a non-existent cycle → `tdd cycle skip --reason`.
+  `resolve_blocker` → `tdd blocker --kind <kind> --detail` (name the kinds this plan expects;
+  `tdd blocker` accepts only `bad_red`, `context_exhausted`, `no_baseline_for_project`,
+  `plan_defect`, `pre_existing_failure`, `regression`, `target_unfixable`, `tooling`);
+  `confirm_cycle_applicable` on a non-existent cycle → `tdd cycle skip --reason`.
 ```
 
 **Add nothing else.** No stop condition, no phase list, no "when to hand back" clause —

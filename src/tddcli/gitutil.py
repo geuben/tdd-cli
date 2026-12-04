@@ -96,13 +96,8 @@ def tracked_at_head(worktree: Path, paths: list[str]) -> set[str]:
 
 
 def status_porcelain(worktree: Path) -> list[tuple[str, str]]:
-    out = git(worktree, "status", "--porcelain=v1", "-uall")
-    entries = []
-    for line in out.splitlines():
-        if not line.strip():
-            continue
-        entries.append((line[:2], line[3:].strip()))
-    return entries
+    out = git(worktree, "status", "--porcelain=v1", "-z", "-uall", "--no-renames")
+    return [(entry[:2], entry[3:]) for entry in out.split("\0") if entry]
 
 
 def ignored_paths(worktree: Path, paths: Sequence[str]) -> set[str]:
@@ -230,15 +225,15 @@ def checkout_paths(worktree: Path, paths: list[str]) -> None:
 
 
 def staged_paths(worktree: Path) -> list[str]:
-    out = git(worktree, "diff", "--cached", "--name-only")
-    return [p for p in out.splitlines() if p.strip()]
+    out = git(worktree, "diff", "--cached", "--name-only", "--no-renames", "-z")
+    return [p for p in out.split("\0") if p]
 
 
 @contextlib.contextmanager
 def temporary_worktree(
     worktree: Path, sha: str, link_ignored_under: Sequence[str] = ()
 ) -> Generator[Path, None, None]:
-    tmp_dir = actor.current().make_temp_dir("tdd-probe-")
+    tmp_dir = actor.current().make_temp_dir("tdd-probe-", runner_readable=True)
     try:
         git(worktree, "worktree", "add", "--detach", str(tmp_dir), sha)
         for root in link_ignored_under:
@@ -253,8 +248,6 @@ def temporary_worktree(
                     continue
                 src = root_path / rel
                 dst = tmp_dir / root / rel
-                if dst.exists() or dst.is_symlink():
-                    continue
                 try:
                     actor.current().link(src, dst)
                 except OSError:

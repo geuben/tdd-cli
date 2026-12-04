@@ -261,6 +261,7 @@ class XCTestAdapter(Adapter):
             cmd = f"{cmd} -only-testing:{native}"
 
         code, out, err = self._run_suite(cmd, env)
+        verdict.duration_ms = self.last_suite_ms
         combined = out + "\n" + err
 
         if _BUILD_FAILED_RE.search(combined):
