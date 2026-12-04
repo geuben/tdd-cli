@@ -146,6 +146,9 @@ nothing of the override config, and the mismatch is refused at `tdd run start`, 
 mid-cycle. For the whole-suite listing tdd appends `--json` to each vitest collect command
 (the default and every override's) and reads each test's file from vitest's JSON, so a
 collect command must not carry `--json` itself: `vitest list --json --json` prints nothing.
+Suite runs are read from a file: tdd appends `--reporter=json --outputFile.json=<temp
+file>` to each test command and reads vitest's report from that file, or from stdout when
+the file holds none. A vitest config needs no reporter settings for tdd, on vitest 4 or 5.
 The override-isolation check in `tdd doctor` reads the same JSON listing, and a listing it
 cannot read fails the check, naming the command it ran.
 
@@ -269,9 +272,15 @@ no declared cycle uses, a duplicate name or a mapping with no scope fails regist
 touch outside any registered project root (cross-project ripples, companion documents).
 Paths are hash-frozen with the plan blob like all other front-matter. A changed path that
 matches the list is classified as *declared* — no `undeclared_file_touched` event fires —
-and is staged into the GREEN/REFACTOR phase commit alongside the cycle's own files. A path
-not on the list still fires `undeclared_file_touched` exactly as today. This is a
-plan-level list only; per-cycle overrides are a planned follow-up.
+and is staged into the GREEN and REFACTOR commits alongside the cycle's own files. A
+declared path absent from `HEAD`, such as a fixture the RED test reads, is also staged into
+the RED or PIN commit, so that commit reproduces its recorded failure. A path not on the list
+still fires `undeclared_file_touched` exactly as today. A cycle can also declare a path
+outside its own project roots, under another project or under none, in its `files`. That
+path is the cycle's implementation: it is staged in the GREEN and REFACTOR commits and
+fires no `undeclared_file_touched`. It may be written from the repository root or from one
+of the cycle's project roots. A path in the cycle's `stub_expected` outside its roots is a
+stub and joins the RED commit.
 
 `reference_paths` — a plan-level list of repo-root-relative paths the run must not write:
 golden or reference files produced independently of the code under test, which a test
@@ -573,7 +582,7 @@ and is never reclassified as a pin.
 |---|---|
 | `tdd docs [topic]` | print the documentation shipped with this version; no network |
 | `tdd init [--skill claude-code [--update-skill]]` / `tdd doctor [--all]` | scaffold config (and the agent harness); environment preflight: failing checks only; `--all` lists every check |
-| `tdd plan register <path>` | parse and hash the contract |
+| `tdd plan register <path>` | parse and hash the contract; refuse a declared target or a `tdd blocker` kind that can never be accepted |
 | `tdd plan paths <path>` | resolve a plan's test ids to repository file paths |
 | `tdd run start --plan <path>` | capture baselines, resolve executor, open cycle 1 |
 | `tdd status` | position and `next_action`; safe any time |

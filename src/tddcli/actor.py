@@ -81,7 +81,8 @@ class LocalActor:
     def remove_file(self, path: Path) -> None:
         Path(path).unlink(missing_ok=True)
 
-    def make_temp_dir(self, prefix: str) -> Path:
+    def make_temp_dir(self, prefix: str, *, runner_readable: bool = False) -> Path:
+        """With one uid the runner made the dir itself, so `runner_readable` changes nothing."""
         return Path(tempfile.mkdtemp(prefix=prefix))
 
     def remove_tree(self, path: Path) -> None:
@@ -163,8 +164,9 @@ class SudoActor(LocalActor):
     def remove_file(self, path):
         self._agentfs("unlink", path)
 
-    def make_temp_dir(self, prefix):
-        return Path(self._agentfs("mkdtemp", prefix).stdout)
+    def make_temp_dir(self, prefix, *, runner_readable=False):
+        extra = ("runner-readable",) if runner_readable else ()
+        return Path(self._agentfs("mkdtemp", prefix, *extra).stdout)
 
     def remove_tree(self, path):
         self._agentfs("rmtree", path)
