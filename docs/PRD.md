@@ -217,7 +217,7 @@ was taken on a tree that differs from the RED commit (#234). It leaves out paths
 
 ### Blocker
 Typed: `regression`, `target_unfixable`, `bad_red`, `plan_defect`, `tooling`, `context_exhausted`,
-`pre_existing_failure`, `reference_path_touched`.
+`pre_existing_failure`, `no_baseline_for_project`, `reference_path_touched`.
 
 `reference_path_touched` is raised by the tool, not filed with `tdd blocker`: the run changed a
 path its plan declares read-only (R7.11a).
@@ -479,6 +479,12 @@ annotation_keys: ["literal_detail_handlers_kept"]
   `commit_pin` and `commit_refactor` for pin cycles, `commit_refactor` for refactor
   cycles. Any other is malformed (R7.10), even beside a valid key, because a key the run
   never reads breaks R9.17 without a word. The refusal names the key to use (#231).
+- **R7.10b** A declared plan's text is linted for blocker kinds at `tdd plan register` and at
+  `tdd run start` (#286). Every `blocker --kind <x>` (or `--kind=<x>`) on a line is read; each
+  `|`-separated alternative, bare or inside `<a|b>`, must be a kind `tdd blocker` accepts, while
+  `<kind>`, `--kind --detail` and `--kind ...` are placeholders and are not checked. A rejected
+  kind refuses with `reason: "blocker_kind_lint"`, `findings` (`line`, `kind`, `text`) and
+  `valid_kinds`. Undeclared plans are not linted (R7.9).
 - **R7.11** Editing front-matter mid-run changes the plan blob and raises `plan_blob_changed`,
   which is the backstop against escaping a contract by corrupting it.
 - **R7.11a** `reference_paths` (top-level, optional) lists repo-relative paths the run must not
@@ -592,9 +598,9 @@ shell, so a runner that honours it would run the suite in another environment (i
 ### 8.2 Registration
 | Command | Behaviour |
 |---|---|
-| `tdd plan register <path>` | parse front-matter, resolve plan blob at HEAD, lint declared targets (grammar + root-prefix rules), store contract. Refuses with `reason: "target_lint"` and a `findings` list when any target can't match a collected id — e.g. pytest target missing `::`, vitest missing ` > `, gradle/xctest wrong separator, or target path that duplicates the project's `root`. Recovery: fix the spelling (the finding often carries a `suggestion`), or for a genuinely nested root path, create the directory first (the filesystem-existence check then exempts it). |
+| `tdd plan register <path>` | parse front-matter, resolve plan blob at HEAD, lint declared targets (grammar + root-prefix rules), store contract. Refuses with `reason: "target_lint"` and a `findings` list when any target can't match a collected id — e.g. pytest target missing `::`, vitest missing ` > `, gradle/xctest wrong separator, or target path that duplicates the project's `root`. Recovery: fix the spelling (the finding often carries a `suggestion`), or for a genuinely nested root path, create the directory first (the filesystem-existence check then exempts it). It then refuses with `reason: "blocker_kind_lint"` when the plan's text names a `tdd blocker --kind` that `tdd blocker` rejects (R7.10b); recovery is to name a kind from `valid_kinds`. |
 | `tdd plan paths <path>` | resolve every test id in the plan (from `test:` and `modifies_tests:` fields) to a repository-relative file path. Prints a human table by default; `--json` returns the envelope. Ids that cannot be resolved (no path in id grammar, id absent from scanned sources, or ambiguous across multiple files) appear in an `unresolved` list with a `reason`; the command still exits successfully so callers can act on partial results. |
-| `tdd run start --plan <path\|id>` | re-lints the stored contract's declared targets against the *current* `tdd.toml` (catching root/adapter drift since registration) before claiming the worktree — refuses with `reason: "target_lint"` if findings appear; refuses with `reason: "plan_already_delivered"`, `prior_run_id` (the earliest such run) and `ended_at` if a completed run of any contract registered under the same plan path exists in this source's ledger, before anything is claimed or run (blocked, abandoned and refused runs do not count; there is no override: to deliver the plan again, register a copy under a new path); then creates run, captures executor identity from environment, captures per-project baselines, verifies artifact freshness, opens cycle 1 |
+| `tdd run start --plan <path\|id>` | re-lints the stored contract's declared targets against the *current* `tdd.toml` (catching root/adapter drift since registration) before claiming the worktree — refuses with `reason: "target_lint"` if findings appear; re-lints the plan's blocker kinds as committed at HEAD and refuses with `reason: "blocker_kind_lint"` (R7.10b; a plan no longer at HEAD is not linted); refuses with `reason: "plan_already_delivered"`, `prior_run_id` (the earliest such run) and `ended_at` if a completed run of any contract registered under the same plan path exists in this source's ledger, before anything is claimed or run (blocked, abandoned and refused runs do not count; there is no override: to deliver the plan again, register a copy under a new path); then creates run, captures executor identity from environment, captures per-project baselines, verifies artifact freshness, opens cycle 1 |
 
 ### 8.3 The loop
 | Command | Behaviour |
@@ -658,6 +664,12 @@ For the passed-on-arrival case, which occurred in 4 of 8 executed cycles in the 
   is written but uncommitted, so the tree is legitimately dirty; restoration must return to *that*
   state, never to HEAD, and must never touch the uncommitted test.
 - **R8.6** Commits are refused while a sensitivity check is open (R9.19).
+- **R8.6a** A mutation that stops the suite before it reports (pytest's `conftest.py` fails
+  to import, so no JSON report is written) makes the target fail, as breaking collection
+  does: the target reads `not_collected` and the runner's message is the observed failure.
+  This holds once an earlier run in the same cycle has reached the target, which shows the
+  tooling reports without the mutation. Before that, `check` fails with the runner's message
+  instead; it never says the test pins nothing (#276).
 
 ### 8.5 Reporting
 | Command | Behaviour |
@@ -868,9 +880,12 @@ The CLI stages; it never delegates staging to the agent, and it never runs `git 
 
 - **R9.13** The staged set is derived from the phase being left:
   - **RED commit** — files matching the project's declared `test_paths`, plus files the cycle
-    declared under `stub_expected`.
+    declared under `stub_expected`, inside its project roots or not (#275). It also takes any
+    `ancillary_files` path absent from `HEAD`, such as a fixture the test reads. An ancillary
+    path already at `HEAD` waits for GREEN. The PIN commit takes the same new ancillary paths.
   - **GREEN commit** — all other modified files within the cycle's project roots, since the RED
-    commit.
+    commit, plus any path the cycle's `files` names outside them (#275). A declared path
+    matches as written from the repository root or from one of the cycle's project roots.
   - **REFACTOR commit** — as GREEN; skipped without error if nothing changed.
   A rename or copy is two paths here, the old path's removal and the new path's addition,
   each classified on its own: the tool reads `git status` with rename detection off (#258).
@@ -895,7 +910,8 @@ The CLI stages; it never delegates staging to the agent, and it never runs `git 
   does not fire. It is a nudge, not a gate: a cycle whose fix really is test support is legitimate
   (#141), so the reply asks for a `tdd note` saying why. A GREEN that fills golden files with the
   producer's own output looks exactly like this (#235).
-- **R9.15** Nothing outside a registered project root is ever staged. Plan files, friction logs
+- **R9.15** Nothing outside a registered project root is staged unless the plan declares it:
+  `ancillary_files`, or a cycle's `files` or `stub_expected`. Plan files, friction logs
   and repository documentation are committed separately, at plan completion. Paths the agent
   supplies for these — `log render --out` — are resolved from the worktree root, never the
   current directory, which is wherever the agent happened to be standing.
@@ -964,7 +980,10 @@ Adapter.typecheck(project)               -> GateResult
 - **R10.1** `pytest` and `vitest` adapters ship in v1; `detox`/Playwright is a v2 adapter.
 - **R10.2** Adapters own runner-specific failure modes: pytest collection errors must be reported
   as `not_collected` and never conflated with an unmatched identifier; vitest's non-JSON stdout
-  preamble must be handled.
+  preamble must be handled. The vitest adapter appends `--outputFile.json=<temp file>` to every
+  suite and target invocation, after `--reporter=json`, and reads the report from that file,
+  falling back to the first JSON object on stdout when the file holds none. vitest 5 does not
+  print the report on stdout. Each invocation gets its own file, removed afterwards (#278).
 - **R10.3** `collect()` runs **one invocation per declared suite** (the default plus each
   override). A **successful batch — one that lists at least one test — is authoritative for its
   own suite's files**: every file that suite owns (`override_for` names it, or none for the
@@ -1015,7 +1034,12 @@ Adapter.typecheck(project)               -> GateResult
   Adapters whose grammar does not carry a path (gradle `pkg.Class/method`, xctest
   `Bundle/Class/method`) return a dict mapping each native id to the list of project-root-relative
   source files that declare it; an empty dict means the source directories were scanned but no
-  matching tests were found. The base `Adapter` returns `None`; only adapters that scan sources
+  matching tests were found. xctest reads every Swift file under `test_paths` before deciding: a
+  test class is one whose superclass chain, followed through the classes those files declare,
+  reaches a class named `…XCTestCase`, and its tests are the `func test…(` methods declared
+  directly in its body or in an `extension` of it, in any of those files. A test class also has the test
+  methods it inherits. An inherited id maps to the file of the nearest class in the chain that
+  declares the method. Its collection fallback lists the same ids (#281). The base `Adapter` returns `None`; only adapters that scan sources
   override this hook.
 - **R10.7** `collectable()` is a single **whole-suite** `--collect-only` (pytest) / `vitest list`
   (vitest) probe used only by `tdd doctor` (§8.1, issues #3/#5). `collect()` now opens with the

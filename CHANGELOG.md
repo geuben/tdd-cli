@@ -6,6 +6,15 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`tdd plan register` lints the plan's blocker kinds** (#286). A declared plan whose text
+  names a `tdd blocker --kind` that `tdd blocker` rejects (`environment`, say) is refused with
+  `reason: "blocker_kind_lint"`, `findings` (`line`, `kind`, `text`) and `valid_kinds`. Each
+  `|`-separated alternative, bare or in `<a|b>`, is checked; `<kind>`, `--kind --detail` and
+  `...` are placeholders. `tdd run start` does the same, reading the plan as committed at
+  HEAD. `examples/plan.md` and the `tdd-handoff` template now name only accepted kinds.
+
 ### Changed
 
 - **`tdd doctor` lists only the failing checks by default** (#253). `result.checks` now
@@ -20,6 +29,39 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **vitest 5 suites are read** (#278). The vitest adapter read each suite's JSON report
+  only from stdout, where vitest 5 does not print it, so `tdd run start` refused a
+  vitest 5 project ("produced no JSON output") unless its `vitest.config` turned on the
+  json reporter's `stdout: true` for tdd. Every suite and target run now appends
+  `--outputFile.json=<temp file>` and reads the report from that file, or from stdout when
+  the file holds none, so that workaround is no longer needed.
+- **A cycle's `files` outside its project roots are committed** (#275). A path a cycle's
+  `files` names outside the cycle's project roots, under another project or under none,
+  is now that cycle's implementation. It is staged in the GREEN and REFACTOR commits and
+  fires no `undeclared_file_touched`. Before, it was flagged and left out of every commit.
+  The path may be written from the repository root or from one of the cycle's project roots.
+  A path the cycle's `stub_expected` names outside its roots is a stub and joins the RED
+  commit.
+- **A new `ancillary_files` path joins the RED commit** (#275). An ancillary path absent
+  from `HEAD`, such as a fixture the RED test reads, is now staged in the RED commit, so
+  the commit reproduces its recorded failure and `red_on_dirty_tree` no longer names it.
+  An ancillary path already at `HEAD` still waits for GREEN. The same holds for a pin
+  cycle's PIN commit.
+- **`tdd sensitivity check` counts a mutation that stops pytest starting** (#276). A
+  mutation that made `conftest.py` fail to import left no JSON report, and the check
+  replied "the test pins nothing", telling the executor to change a correct test. Once a
+  run in the cycle has reached the target, the check now counts it as making the target
+  fail: the target reads `not_collected` and the runner's message is the observed failure.
+  Before that, the check fails with the runner's message instead. A pytest run that writes
+  no report now keeps the end of its output, where the error is, as well as the start.
+  The check's `observed:` line in the friction log is the error line.
+- **vitest suite runs are timed** (#302). The vitest adapter read a top-level `duration`
+  that vitest's JSON report does not have, so it recorded every suite run as 0 ms.
+  `tdd metrics` then left vitest time out of `time.suite_s`, `suite_share`, `by_phase`,
+  `by_project` and each cycle's `suite_s`, the friction log's `## Time` section showed
+  0% suite time for vitest projects, and `tdd doctor`'s timeout check never saw a vitest
+  run. Each run now records the span vitest reports, from its `startTime` to the last
+  file's `endTime`.
 - **Split mode's late baseline probe is readable by the runner** (#274). A close sweep that
   reached a project with no baseline, and `tdd resume --unblock --accept-failures`, failed with
   `worktree_unreadable`: the probe worktree was a mode-700 directory in the agent's
@@ -68,6 +110,20 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   committed.
   A failing test in a file an entry covers is a declared file, so it is not rerun as an
   untouched pre-existing failure.
+- **The xctest source scan finds subclasses of a shared test base, and gives each class only
+  its own tests** (#281). When `xcodebuild -enumerate-tests` lists nothing, collection and
+  `tdd plan paths` scan the Swift sources under `test_paths`. That scan paired every class
+  in a file with every `func test…` in the file, so a file with two test classes produced
+  ids for tests neither class has, and it read class declarations inside comments. Each
+  class now gets the test methods declared in its own body or in an `extension` of it.
+  Comments and string literals are skipped. It also missed every class that subclasses a
+  shared base, such as `class OrderTests: StoreTestCase` where `StoreTestCase:
+  XCTestCase`. Those tests were left
+  out of the baseline, never rerun as untouched failures, and reported
+  `not_found_in_sources` by `tdd plan paths`. A class now counts when its superclass chain
+  reaches `XCTestCase` through classes declared in any file under `test_paths`.
+  A subclass also lists the test methods it inherits, as `xcodebuild` runs them. Each maps
+  to the file that declares it.
 
 ## [0.19.0] - 2026-11-08
 
