@@ -6,6 +6,15 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`tdd plan register` lints the plan's blocker kinds** (#286). A declared plan whose text
+  names a `tdd blocker --kind` that `tdd blocker` rejects (`environment`, say) is refused with
+  `reason: "blocker_kind_lint"`, `findings` (`line`, `kind`, `text`) and `valid_kinds`. Each
+  `|`-separated alternative, bare or in `<a|b>`, is checked; `<kind>`, `--kind --detail` and
+  `...` are placeholders. `tdd run start` does the same, reading the plan as committed at
+  HEAD. `examples/plan.md` and the `tdd-handoff` template now name only accepted kinds.
+
 ### Changed
 
 - **`tdd doctor` lists only the failing checks by default** (#253). `result.checks` now
@@ -32,6 +41,27 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   the commit reproduces its recorded failure and `red_on_dirty_tree` no longer names it.
   An ancillary path already at `HEAD` still waits for GREEN. The same holds for a pin
   cycle's PIN commit.
+- **`tdd sensitivity check` counts a mutation that stops pytest starting** (#276). A
+  mutation that made `conftest.py` fail to import left no JSON report, and the check
+  replied "the test pins nothing", telling the executor to change a correct test. Once a
+  run in the cycle has reached the target, the check now counts it as making the target
+  fail: the target reads `not_collected` and the runner's message is the observed failure.
+  Before that, the check fails with the runner's message instead. A pytest run that writes
+  no report now keeps the end of its output, where the error is, as well as the start.
+  The check's `observed:` line in the friction log is the error line.
+- **vitest suite runs are timed** (#302). The vitest adapter read a top-level `duration`
+  that vitest's JSON report does not have, so it recorded every suite run as 0 ms.
+  `tdd metrics` then left vitest time out of `time.suite_s`, `suite_share`, `by_phase`,
+  `by_project` and each cycle's `suite_s`, the friction log's `## Time` section showed
+  0% suite time for vitest projects, and `tdd doctor`'s timeout check never saw a vitest
+  run. Each run now records the span vitest reports, from its `startTime` to the last
+  file's `endTime`.
+- **Split mode's late baseline probe is readable by the runner** (#274). A close sweep that
+  reached a project with no baseline, and `tdd resume --unblock --accept-failures`, failed with
+  `worktree_unreadable`: the probe worktree was a mode-700 directory in the agent's
+  `TMPDIR`, which the runner cannot enter. It is now made under `/tmp`, with the mode a
+  directory gets under the agent's umask, never group- or world-writable. Other temporary
+  directories the agent's commands use stay mode 700. Single-user mode is unchanged.
 - **xctest suite runs are timed** (#265). The xctest adapter recorded every suite run as
   0 ms, so `tdd metrics` left xctest time out of `time.suite_s`, `suite_share`,
   `by_phase`, `by_project` and each cycle's `suite_s`, and `tdd doctor`'s timeout check
