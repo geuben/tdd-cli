@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
+import stat
+from pathlib import Path
 
 from conftest import run_cli, write_plan
-from tddcli import gitutil
+from tddcli import actor, gitutil
+from tddcli.actor import SudoActor
 from tddcli.ledger import Ledger
 from test_baseline_integrity import BACKEND_ONLY_PLAN, PLAN, TEST_ADD
 
@@ -69,6 +73,61 @@ def test_temporary_worktree_checks_out_the_sha_and_is_removed_on_exit(repo):
     with gitutil.temporary_worktree(repo, first) as tmp:
         inside = gitutil.head(tmp)
     assert (inside, tmp.exists()) == (first, False)
+
+
+def _agent_tmpdir(tmp_path):
+    """Stands in for the agent's own `TMPDIR`: macOS's `/var/folders/...`, `pam_tmpdir`'s."""
+    agent_tmp = tmp_path / "agent-tmp"
+    agent_tmp.mkdir()
+    agent_tmp.chmod(0o700)
+    return agent_tmp
+
+
+def test_a_split_mode_probe_worktree_is_made_under_tmp_readable_by_the_runner(
+    repo, tmp_path, sudo_shim
+):
+    agent_tmp = _agent_tmpdir(tmp_path)
+    sha = gitutil.head(repo)
+    found = []
+    for umask in (0o022, 0o027, 0o002):
+        actor.install(
+            SudoActor(
+                sudo=str(sudo_shim.path),
+                agent="agent-x",
+                env={**os.environ, "TMPDIR": str(agent_tmp)},
+                umask=umask,
+            )
+        )
+        with gitutil.temporary_worktree(repo, sha, link_ignored_under=["backend"]) as tmp:
+            found.append((tmp.parent, stat.S_IMODE(tmp.stat().st_mode)))
+
+    assert found == [(Path("/tmp"), 0o755), (Path("/tmp"), 0o750), (Path("/tmp"), 0o755)]
+
+
+def test_an_ignored_entry_the_checkout_already_has_is_left_as_checked_out(repo, sudo_shim):
+    from conftest import git as _git
+
+    (repo / "backend" / "keep.txt").write_text("then\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "keep")
+    sha = gitutil.head(repo)
+    _git(repo, "rm", "-q", "--cached", "backend/keep.txt")
+    gitignore = repo / ".gitignore"
+    gitignore.write_text(gitignore.read_text() + "backend/keep.txt\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "ignore keep")
+    (repo / "backend" / "keep.txt").write_text("now\n")
+    found = []
+    for it in (
+        actor.LocalActor(),
+        SudoActor(sudo=str(sudo_shim.path), agent="agent-x", env=dict(os.environ), umask=0o022),
+    ):
+        actor.install(it)
+        with gitutil.temporary_worktree(repo, sha, link_ignored_under=["backend"]) as tmp:
+            dst = tmp / "backend" / "keep.txt"
+            found.append((dst.read_text(), dst.is_symlink()))
+
+    assert found == [("then\n", False), ("then\n", False)]
 
 
 def test_run_start_records_the_start_sha_on_the_run_row(repo):
