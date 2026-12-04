@@ -458,9 +458,10 @@ annotation_keys: ["literal_detail_handlers_kept"]
   last cycle closes, by `tdd advance` (whether the run completes or blocks) or by
   `tdd cycle skip`, the tool takes every declared path. These are each delivered cycle's
   `files` and `stub_expected`, read as written and under each of the cycle's project
-  roots, and `ancillary_files`. It drops the paths git's ignore rules match, and those
-  that any commit from `run.start_sha` to `HEAD` touched, a removal or rename included.
-  What is left, as the plan writes it, is recorded in one run-level
+  roots, and `ancillary_files`. An `ancillary_files` entry also counts as touched when a
+  commit touched any path it covers (R9.13; #283). It drops the paths git's ignore rules
+  match, and those that any commit from `run.start_sha` to `HEAD` touched, a removal or
+  rename included. What is left, as the plan writes it, is recorded in one run-level
   `declared_file_untouched` event. The `complete` reply names it and asks for a closing
   note on why each path was not needed. It blocks nothing. The friction log's Plan
   fidelity section carries ``- **Declared but untouched:** `<path>` `` in each cycle that
@@ -716,8 +717,8 @@ For the passed-on-arrival case, which occurred in 4 of 8 executed cycles in the 
   id), up to the project's `flaky_reruns` times (R7.15), when the failure is untouched and
   pre-existing: absent from the baseline (R9.6), collected at `run start`, and in a file the
   plan does not declare in any cycle (`files`, `stub_expected`, the file of a `test` or
-  `modifies_tests` id as R7.14 resolves it, or `ancillary_files`). A test whose file cannot
-  be resolved is never rerun. A rerun that passes clears the failure: it is recorded as a
+  `modifies_tests` id as R7.14 resolves it, or a path an `ancillary_files` entry covers,
+  R9.13). A test whose file cannot be resolved is never rerun. A rerun that passes clears the failure: it is recorded as a
   `flaky_pre_existing` integrity event `{test, phase, outcomes}` and the phase proceeds as if
   the suite had not reported it. A test that never passes stays in the reply, which carries
   `rerun_outcomes: {test: outcomes}` as evidence. Reruns write no invocation row; each emits a
@@ -889,6 +890,10 @@ The CLI stages; it never delegates staging to the agent, and it never runs `git 
   A rename or copy is two paths here, the old path's removal and the new path's addition,
   each classified on its own: the tool reads `git status` with rename detection off (#258).
   Paths are read NUL-separated (`-z`), so none is C-quoted.
+  A path an `ancillary_files` entry covers is ancillary and is staged at GREEN and
+  REFACTOR. An entry covers the path it names and every path under it, as an artifact's
+  `path` does: `events` covers `events/01J9ZK.yaml` (#283).
+  Entries are compared after `os.path.normpath`, so `events/` and `./events` are `events`.
 - **R9.14** If the RED commit's staged set would contain a file that is neither a test nor a
   declared stub, that is the "implementation written during RED" violation. It is detected here,
   exactly, in both languages, with no source parsing.

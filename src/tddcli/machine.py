@@ -315,7 +315,12 @@ class Engine:
                 continue
             adapter = adapters.build(project, self.worktree)
             path, _ = plan_paths.locate(adapter, project, native, scan_cache)
-            if path is None or path in declared or project.relative_to_root(path) in declared:
+            if (
+                path is None
+                or path in declared
+                or project.relative_to_root(path) in declared
+                or staging.covered_by_ancillary(path, self.ancillary_files)
+            ):
                 remaining.append(test_id)
                 continue
             outcomes = ["failed"]
@@ -674,7 +679,13 @@ class Engine:
         every_form = sorted(set().union(*forms.values()))
         seen = gitutil.paths_committed_since(self.worktree, start_sha)
         seen |= gitutil.ignored_paths(self.worktree, every_form)
-        untouched = sorted(p for p, f in forms.items() if not f & seen)
+        # An ancillary entry also counts once a path under it was committed (#283).
+        covered = {
+            p
+            for p in self.ancillary_files
+            if any(staging.covered_by_ancillary(s, [p]) for s in seen)
+        }
+        untouched = sorted(p for p, f in forms.items() if not f & seen and p not in covered)
         if untouched:
             self.ledger.event(
                 self.run["id"], None, "declared_file_untouched", json.dumps(untouched)

@@ -274,8 +274,12 @@ Paths are hash-frozen with the plan blob like all other front-matter. A changed 
 matches the list is classified as *declared* — no `undeclared_file_touched` event fires —
 and is staged into the GREEN and REFACTOR commits alongside the cycle's own files. A
 declared path absent from `HEAD`, such as a fixture the RED test reads, is also staged into
-the RED or PIN commit, so that commit reproduces its recorded failure. A path not on the list
-still fires `undeclared_file_touched` exactly as today. A cycle can also declare a path
+the RED or PIN commit, so that commit reproduces its recorded failure. An entry covers the
+path it names and every path under it, the way an artifact's `path` does: `events` covers
+`events/01J9ZK.yaml`. So files whose names exist only after the cycle runs are declared by
+their directory. Entries are normalised first, so `events/` and `./events` are `events`,
+and `./docs/x.md` is `docs/x.md`. `events` does not cover `events2/a.yaml`. A path not on
+the list still fires `undeclared_file_touched` exactly as today. A cycle can also declare a path
 outside its own project roots, under another project or under none, in its `files`. That
 path is the cycle's implementation: it is staged in the GREEN and REFACTOR commits and
 fires no `undeclared_file_touched`. It may be written from the repository root or from one
@@ -318,7 +322,8 @@ The reverse is reported too. When the last cycle closes, by `tdd advance` or by 
 `tdd cycle skip`, any path the plan declares that no commit since `run start` touched is
 recorded in one `declared_file_untouched` event. The declared paths are a delivered
 cycle's `files` or `stub_expected`, written from the repository or the project root,
-and `ancillary_files`. A commit made by hand counts, and so does removing or renaming
+and `ancillary_files`. An `ancillary_files` entry also counts as touched when a commit
+touched any path under it. A commit made by hand counts, and so does removing or renaming
 the file. Paths git ignores are left out. The `complete` reply names the paths and asks
 for a `tdd note` on why each was not needed. A plan may over-declare, so this blocks
 nothing.
@@ -759,8 +764,8 @@ is the marker that a project requires live services; no separate boolean is need
 When GREEN's whole-suite run or a close sweep finds a failure outside the cycle, `tdd advance`
 first reruns that one test alone, if the failure is untouched and pre-existing: absent from the
 baseline, collected at `run start`, and in a file no cycle of the plan declares (`files`,
-`stub_expected`, the file of a `test` or `modifies_tests` id, or `ancillary_files`). A test whose
-file cannot be resolved is never rerun. A rerun that passes clears the failure and is recorded as
+`stub_expected`, the file of a `test` or `modifies_tests` id, or a path an `ancillary_files`
+entry covers). A test whose file cannot be resolved is never rerun. A rerun that passes clears the failure and is recorded as
 a `flaky_pre_existing` integrity event (see `integrity_events` in `tdd metrics`), and the phase
 proceeds. A test that fails again is reported as before, and the `fix_regression` reply carries
 `rerun_outcomes` (for example `{"backend::tests/test_x.py::test_y": ["failed", "failed"]}`) as

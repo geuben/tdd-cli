@@ -52,6 +52,11 @@ class Classification:
         self.stubs = sorted(set(self.stubs) | chosen)
 
 
+def covered_by_ancillary(rel: str, ancillary: Iterable[str]) -> bool:
+    """True when an `ancillary_files` entry names `rel` or a directory above it (#283)."""
+    return any(rel == p or rel.startswith(p + "/") for p in map(os.path.normpath, ancillary))
+
+
 def path_forms(path: str, roots: Iterable[str]) -> set[str]:
     """Every form a declared path may be committed under: as written, or under a root."""
     return {os.path.normpath(path)} | {os.path.normpath(os.path.join(r, path)) for r in roots}
@@ -84,7 +89,7 @@ def classify(
         if config.is_generated(rel):  # R7.7
             out.generated.append(rel)
             continue
-        if rel in (ancillary or set()):
+        if covered_by_ancillary(rel, ancillary or ()):
             out.ancillary.append(rel)
             continue
         owner = config.owning_project(rel)
