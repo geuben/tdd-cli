@@ -277,3 +277,19 @@ def test_a_close_sweep_with_an_unbaselined_project_reruns_nothing(repo_schema_ot
     _pull_svc_into_the_sweep(repo)
     out = run_cli(repo, "advance")  # the close sweep: execution 3
     assert (out["next_action"]["verb"], _flaky_events(repo, run_id)) == ("resolve_blocker", [])
+
+
+def test_a_failure_under_an_ancillary_directory_is_not_rerun(repo, tmp_path):
+    (repo / "backend" / "tests" / "legacy").mkdir()
+    _to_green(
+        repo,
+        tmp_path / "count",
+        "n == 2",
+        where="tests/legacy/test_legacy.py",
+        more='ancillary_files: ["backend/tests/legacy"]\n',
+    )
+    out = run_cli(repo, "advance")
+    assert (out["next_action"]["verb"], out["result"]) == (
+        "fix_regression",
+        {"other_failures": ["backend::tests/legacy/test_legacy.py::test_legacy"]},
+    )

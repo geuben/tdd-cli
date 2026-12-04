@@ -146,6 +146,9 @@ nothing of the override config, and the mismatch is refused at `tdd run start`, 
 mid-cycle. For the whole-suite listing tdd appends `--json` to each vitest collect command
 (the default and every override's) and reads each test's file from vitest's JSON, so a
 collect command must not carry `--json` itself: `vitest list --json --json` prints nothing.
+Suite runs are read from a file: tdd appends `--reporter=json --outputFile.json=<temp
+file>` to each test command and reads vitest's report from that file, or from stdout when
+the file holds none. A vitest config needs no reporter settings for tdd, on vitest 4 or 5.
 The override-isolation check in `tdd doctor` reads the same JSON listing, and a listing it
 cannot read fails the check, naming the command it ran.
 
@@ -269,11 +272,21 @@ no declared cycle uses, a duplicate name or a mapping with no scope fails regist
 touch outside any registered project root (cross-project ripples, companion documents).
 Paths are hash-frozen with the plan blob like all other front-matter. A changed path that
 matches the list is classified as *declared* — no `undeclared_file_touched` event fires —
-and is staged into the GREEN/REFACTOR phase commit alongside the cycle's own files. That
+and is staged into the GREEN and REFACTOR commits alongside the cycle's own files. That
 holds under a `generated = true` artifact too: the declaration wins over the artifact, so a
-fixture a cycle generates for its own test lands in that cycle's commit (#284). A path
-not on the list still fires `undeclared_file_touched` exactly as today. This is a
-plan-level list only; per-cycle overrides are a planned follow-up.
+fixture a cycle generates for its own test lands in that cycle's commit (#284). A
+declared path absent from `HEAD`, such as a fixture the RED test reads, is also staged into
+the RED or PIN commit, so that commit reproduces its recorded failure. An entry covers the
+path it names and every path under it, the way an artifact's `path` does: `events` covers
+`events/01J9ZK.yaml`. So files whose names exist only after the cycle runs are declared by
+their directory. Entries are normalised first, so `events/` and `./events` are `events`,
+and `./docs/x.md` is `docs/x.md`. `events` does not cover `events2/a.yaml`. A path not on
+the list still fires `undeclared_file_touched` exactly as today. A cycle can also declare a path
+outside its own project roots, under another project or under none, in its `files`. That
+path is the cycle's implementation: it is staged in the GREEN and REFACTOR commits and
+fires no `undeclared_file_touched`. It may be written from the repository root or from one
+of the cycle's project roots. A path in the cycle's `stub_expected` outside its roots is a
+stub and joins the RED commit.
 
 `reference_paths` — a plan-level list of repo-root-relative paths the run must not write:
 golden or reference files produced independently of the code under test, which a test
@@ -317,7 +330,8 @@ The reverse is reported too. When the last cycle closes, by `tdd advance` or by 
 `tdd cycle skip`, any path the plan declares that no commit since `run start` touched is
 recorded in one `declared_file_untouched` event. The declared paths are a delivered
 cycle's `files` or `stub_expected`, written from the repository or the project root,
-and `ancillary_files`. A commit made by hand counts, and so does removing or renaming
+and `ancillary_files`. An `ancillary_files` entry also counts as touched when a commit
+touched any path under it. A commit made by hand counts, and so does removing or renaming
 the file. Paths git ignores are left out. The `complete` reply names the paths and asks
 for a `tdd note` on why each was not needed. A plan may over-declare, so this blocks
 nothing.
@@ -485,9 +499,12 @@ test_command = "./gradlew testDebugUnitTest"
 The `xctest` adapter drives Swift and Objective-C projects through `xcodebuild`. Test ids
 use xcodebuild's own `-only-testing:` format — `BundleName/ClassName/testMethodName` — so
 a single XCTest can be driven through RED → GREEN without any id translation. Collection
-prefers `xcodebuild test -enumerate-tests` (Xcode 16+) and falls back to grepping
-`class Foo: XCTestCase` / `func testBar()` out of the Swift sources under `test_paths`,
-deriving the bundle name from `-scheme`. As with gradle, a *build* failure maps to
+prefers `xcodebuild test -enumerate-tests` (Xcode 16+) and falls back to scanning the
+Swift sources under `test_paths`. A test class there is any class whose superclass chain
+reaches `XCTestCase` through classes declared in those files, so
+`class OrderTests: StoreTestCase` counts when `StoreTestCase` does, and its tests are the
+`func test…()` methods in its body, its extensions, or the classes it inherits from. The
+bundle name comes from `-scheme`. As with gradle, a *build* failure maps to
 `not_collected` rather than `failed`, so a stub referencing a missing symbol is not
 mistaken for RED.
 
@@ -578,7 +595,7 @@ and is never reclassified as a pin.
 |---|---|
 | `tdd docs [topic]` | print the documentation shipped with this version; no network |
 | `tdd init [--skill claude-code [--update-skill]]` / `tdd doctor [--all]` | scaffold config (and the agent harness); environment preflight: failing checks only; `--all` lists every check |
-| `tdd plan register <path>` | parse and hash the contract |
+| `tdd plan register <path>` | parse and hash the contract; refuse a declared target or a `tdd blocker` kind that can never be accepted |
 | `tdd plan paths <path>` | resolve a plan's test ids to repository file paths |
 | `tdd run start --plan <path>` | capture baselines, resolve executor, open cycle 1 |
 | `tdd status` | position and `next_action`; safe any time |
@@ -755,8 +772,8 @@ is the marker that a project requires live services; no separate boolean is need
 When GREEN's whole-suite run or a close sweep finds a failure outside the cycle, `tdd advance`
 first reruns that one test alone, if the failure is untouched and pre-existing: absent from the
 baseline, collected at `run start`, and in a file no cycle of the plan declares (`files`,
-`stub_expected`, the file of a `test` or `modifies_tests` id, or `ancillary_files`). A test whose
-file cannot be resolved is never rerun. A rerun that passes clears the failure and is recorded as
+`stub_expected`, the file of a `test` or `modifies_tests` id, or a path an `ancillary_files`
+entry covers). A test whose file cannot be resolved is never rerun. A rerun that passes clears the failure and is recorded as
 a `flaky_pre_existing` integrity event (see `integrity_events` in `tdd metrics`), and the phase
 proceeds. A test that fails again is reported as before, and the `fix_regression` reply carries
 `rerun_outcomes` (for example `{"backend::tests/test_x.py::test_y": ["failed", "failed"]}`) as

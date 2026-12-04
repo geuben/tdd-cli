@@ -323,7 +323,7 @@ def test_enumerate_tests_returns_none_when_no_ids_parsed(tmp_path):
 
 def test_grep_extracts_ids_from_swift_file(tmp_path):
     adapter = make_adapter(tmp_path)
-    swift = write_swift(
+    write_swift(
         tmp_path / "native-ios" / "AppTests" / "PollCadenceTests.swift",
         """\
 import XCTest
@@ -338,7 +338,8 @@ class PollCadenceTests: XCTestCase {
 }
 """,
     )
-    ids = adapter._grep_swift_tests(swift, "AppTests")
+    with patch.object(type(adapter), "_enumerate_tests", return_value=None):
+        ids = adapter.collect().tests
     assert "native-ios::AppTests/PollCadenceTests/testPollIntervalScalesOnlyUnderE2E" in ids
     assert "native-ios::AppTests/PollCadenceTests/testScaledIntervalIsFlooredAtOneSecond" in ids
 
@@ -385,6 +386,201 @@ def test_per_file_failed_file_recorded_on_read_error(tmp_path, monkeypatch):
         collection = adapter.collect()
 
     assert any("Broken.swift" in k for k in collection.failed_files)
+
+
+def _scan(tmp_path: Path, sources: dict[str, str]) -> tuple[set[str], dict[str, list[str]]]:
+    """The source scan's two results, collection fallback and id-to-file map (#281)."""
+    adapter = make_adapter(tmp_path)
+    for rel, text in sources.items():
+        write_swift(tmp_path / "native-ios" / rel, text)
+    with patch.object(type(adapter), "_enumerate_tests", return_value=None):
+        collected = adapter.collect().tests
+    return collected, adapter.scan_target_paths()
+
+
+EXTENSION_SOURCES = {
+    "AppTests/OrderTests.swift": """\
+import XCTest
+
+final class OrderTests: XCTestCase {
+    func testOrderTotals() {}
+}
+
+extension OrderTests {
+    func testOrderDiscounts() {}
+}
+""",
+}
+
+
+def test_the_scan_gives_a_class_the_tests_of_its_extension(tmp_path):
+    assert _scan(tmp_path, EXTENSION_SOURCES) == (
+        {
+            "native-ios::AppTests/OrderTests/testOrderTotals",
+            "native-ios::AppTests/OrderTests/testOrderDiscounts",
+        },
+        {
+            "AppTests/OrderTests/testOrderTotals": ["AppTests/OrderTests.swift"],
+            "AppTests/OrderTests/testOrderDiscounts": ["AppTests/OrderTests.swift"],
+        },
+    )
+
+
+BODY_SOURCES = {
+    "AppTests/CartTests.swift": '''\
+import XCTest
+
+// class LegacyCartTests: XCTestCase { func testLegacy() {} }
+
+/* class DraftCartTests: XCTestCase {
+    func testDraft() {}
+} */
+
+final class CartTests: XCTestCase {
+    func testAddsItem() {
+        XCTAssertEqual(label("}"), "}")
+    }
+
+    func testRemovesItem() {}
+
+    struct Expectation {
+        func testLikeMatcher() -> Bool { true }
+    }
+}
+
+@MainActor public final class PriceTests : XCTestCase, PriceAsserting {
+    func testRoundsHalfUp() {
+        let json = """
+        { "price": 1
+        """
+        XCTAssertFalse(json.isEmpty)
+    }
+}
+
+class CartFixture {
+    func testLikeHelper() {}
+}
+
+func testHelperAtFileScope() {}
+''',
+}
+
+
+def test_the_scan_gives_each_class_only_the_tests_in_its_body(tmp_path):
+    assert _scan(tmp_path, BODY_SOURCES) == (
+        {
+            "native-ios::AppTests/CartTests/testAddsItem",
+            "native-ios::AppTests/CartTests/testRemovesItem",
+            "native-ios::AppTests/PriceTests/testRoundsHalfUp",
+        },
+        {
+            "AppTests/CartTests/testAddsItem": ["AppTests/CartTests.swift"],
+            "AppTests/CartTests/testRemovesItem": ["AppTests/CartTests.swift"],
+            "AppTests/PriceTests/testRoundsHalfUp": ["AppTests/CartTests.swift"],
+        },
+    )
+
+
+SUBCLASS_SOURCES = {
+    "AppTests/Support/StoreTestCase.swift": """\
+import XCTest
+
+class StoreTestCase: XCTestCase {
+    override func setUp() {
+        super.setUp()
+    }
+}
+
+class IntegrationTestCase: StoreTestCase {}
+""",
+    "AppTests/OrderTests.swift": """\
+final class OrderTests: StoreTestCase {
+    func testOrderTotals() {}
+}
+""",
+    "AppTests/OrderTests+Refunds.swift": """\
+extension OrderTests {
+    func testRefundsOrder() {}
+}
+""",
+    "AppTests/CheckoutTests.swift": """\
+final class CheckoutTests: IntegrationTestCase, CheckoutAsserting {
+    func testChargesCard() {}
+}
+""",
+    "AppTests/Support/Fixtures.swift": """\
+import Foundation
+
+class FixtureBuilder: NSObject {}
+
+class OrderFixtureBuilder: FixtureBuilder {
+    func testOrder() {}
+}
+
+class LoopA: LoopB {}
+
+class LoopB: LoopA {
+    func testNever() {}
+}
+""",
+}
+
+
+def test_the_scan_finds_subclasses_of_a_base_in_another_file(tmp_path):
+    assert _scan(tmp_path, SUBCLASS_SOURCES) == (
+        {
+            "native-ios::AppTests/OrderTests/testOrderTotals",
+            "native-ios::AppTests/OrderTests/testRefundsOrder",
+            "native-ios::AppTests/CheckoutTests/testChargesCard",
+        },
+        {
+            "AppTests/OrderTests/testOrderTotals": ["AppTests/OrderTests.swift"],
+            "AppTests/OrderTests/testRefundsOrder": ["AppTests/OrderTests+Refunds.swift"],
+            "AppTests/CheckoutTests/testChargesCard": ["AppTests/CheckoutTests.swift"],
+        },
+    )
+
+
+INHERITED_SOURCES = {
+    "AppTests/Support/ContractTestCase.swift": """\
+import XCTest
+
+class ContractTestCase: XCTestCase {
+    func testRoundTrips() {}
+}
+""",
+    "AppTests/JSONContractTests.swift": """\
+final class JSONContractTests: ContractTestCase {
+    func testRejectsTrailingComma() {}
+}
+""",
+    "AppTests/PlistContractTests.swift": """\
+final class PlistContractTests: ContractTestCase {
+    override func testRoundTrips() {}
+}
+""",
+}
+
+
+def test_a_subclass_lists_the_tests_it_inherits(tmp_path):
+    assert _scan(tmp_path, INHERITED_SOURCES) == (
+        {
+            "native-ios::AppTests/ContractTestCase/testRoundTrips",
+            "native-ios::AppTests/JSONContractTests/testRoundTrips",
+            "native-ios::AppTests/JSONContractTests/testRejectsTrailingComma",
+            "native-ios::AppTests/PlistContractTests/testRoundTrips",
+        },
+        {
+            "AppTests/ContractTestCase/testRoundTrips": ["AppTests/Support/ContractTestCase.swift"],
+            "AppTests/JSONContractTests/testRoundTrips": [
+                "AppTests/Support/ContractTestCase.swift"
+            ],
+            "AppTests/JSONContractTests/testRejectsTrailingComma": [
+                "AppTests/JSONContractTests.swift"
+            ],
+            "AppTests/PlistContractTests/testRoundTrips": ["AppTests/PlistContractTests.swift"],
+        },
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -438,3 +634,62 @@ def test_failure_for_with_bad_id_returns_clipped_combined(tmp_path):
     # A two-part id (no bundle) falls back to returning the full output
     detail = adapter._failure_for(XCODEBUILD_OUTPUT, "PollCadenceTests/testFoo")
     assert len(detail) > 0
+
+
+EDGE_SOURCES = {
+    "AppTests/EdgeTests.swift": '''\
+import XCTest
+
+/* outer /* inner */ class HiddenTests: XCTestCase { func testHidden() {} } */
+
+class HelperBase: XCTestCaseHelper {
+    func testNotATest() {}
+}
+
+final class EdgeTests: XCTestCase {
+    func testEscapedQuote() {
+        XCTAssertEqual(quote(), "\\"}")
+        XCTAssertEqual(open(), "x{")
+    }
+
+    func testAfterMultiline() {
+        let text = """
+        }
+        """
+        XCTAssertFalse(text.isEmpty)
+    }
+
+    func testUnterminated() {
+        let draft = "mid-edit, no closing quote
+    }
+
+    #if os(iOS)
+    func testPlatform() {}
+    #else
+    func testPlatform() {}
+    #endif
+
+    func testLast() {}
+}
+''',
+}
+
+
+def test_the_scan_reads_nested_comments_escapes_and_unclosed_strings(tmp_path):
+    """Lexer edges of the scan (#281): each fixture part pins one branch."""
+    assert _scan(tmp_path, EDGE_SOURCES) == (
+        {
+            "native-ios::AppTests/EdgeTests/testEscapedQuote",
+            "native-ios::AppTests/EdgeTests/testAfterMultiline",
+            "native-ios::AppTests/EdgeTests/testUnterminated",
+            "native-ios::AppTests/EdgeTests/testPlatform",
+            "native-ios::AppTests/EdgeTests/testLast",
+        },
+        {
+            "AppTests/EdgeTests/testEscapedQuote": ["AppTests/EdgeTests.swift"],
+            "AppTests/EdgeTests/testAfterMultiline": ["AppTests/EdgeTests.swift"],
+            "AppTests/EdgeTests/testUnterminated": ["AppTests/EdgeTests.swift"],
+            "AppTests/EdgeTests/testPlatform": ["AppTests/EdgeTests.swift"],
+            "AppTests/EdgeTests/testLast": ["AppTests/EdgeTests.swift"],
+        },
+    )
