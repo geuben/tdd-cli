@@ -208,12 +208,16 @@ Typed: `test_removed`, `test_weakened`, `undeclared_file_touched`, `restore_mism
 `executor_unknown`, `artifact_regenerate_failed`, `baseline_late_probe`,
 `baseline_late_probe_unobserved`, `flaky_pre_existing`, `ignored_paths_dirty`,
 `green_without_implementation`, `reference_path_touched`, `declared_file_untouched`,
-`red_on_dirty_tree`.
+`red_on_dirty_tree`, `generated_paths_dirty`.
 
 `flaky_pre_existing` is an untouched pre-existing failure that passed when rerun alone (R9.1f).
 `red_on_dirty_tree` names the changed paths a RED commit left out, so the RED verdict
 was taken on a tree that differs from the RED commit (#234). It leaves out paths git or
 `tdd.toml` ignores, and dirt that was there before the run.
+`generated_paths_dirty` names the paths under a `generated = true` artifact (R7.7) still
+dirty or untracked when the last cycle closes through `tdd advance`, leaving out dirt that
+was there before the run. No phase commit stages them, so they may never reach git
+(#284). It is recorded on the closing cycle, is informational and blocks nothing.
 
 ### Blocker
 Typed: `regression`, `target_unfixable`, `bad_red`, `plan_defect`, `tooling`, `context_exhausted`,
@@ -371,7 +375,9 @@ Requirements:
 - **R7.7** Paths under a `generated = true` artifact are **excluded from authorship accounting**:
   never counted as `undeclared_file_touched` (R9.16), never counted toward blast-radius
   divergence, never subject to stub analysis. They are staged by the tool as part of a
-  regeneration step, not attributed to the agent.
+  regeneration step, not attributed to the agent. A path the plan lists in `ancillary_files` is
+  the exception: the plan declared it, so it is classified as ancillary and staged with the
+  cycle's GREEN or REFACTOR commit like any other ancillary path (#284).
 - **R7.8** Generator tools that are not hand-edited during TDD — `codegen` being the motivating
   case — are modelled as artifact regeneration commands, never as projects.
 - **R7.12** A project declares its own suite command (`test_command`, and `collect_command` for

@@ -272,7 +272,9 @@ no declared cycle uses, a duplicate name or a mapping with no scope fails regist
 touch outside any registered project root (cross-project ripples, companion documents).
 Paths are hash-frozen with the plan blob like all other front-matter. A changed path that
 matches the list is classified as *declared* — no `undeclared_file_touched` event fires —
-and is staged into the GREEN and REFACTOR commits alongside the cycle's own files. A
+and is staged into the GREEN and REFACTOR commits alongside the cycle's own files. That
+holds under a `generated = true` artifact too: the declaration wins over the artifact, so a
+fixture a cycle generates for its own test lands in that cycle's commit (#284). A
 declared path absent from `HEAD`, such as a fixture the RED test reads, is also staged into
 the RED or PIN commit, so that commit reproduces its recorded failure. An entry covers the
 path it names and every path under it, the way an artifact's `path` does: `events` covers
@@ -317,6 +319,12 @@ Paths git's ignore rules match are build output, tracked or not. They are never 
 never fire `undeclared_file_touched`, and so never reach this gate. When the last cycle
 closes, any of them still dirty are named once, in an `ignored_paths_dirty` event on that
 cycle. It is an informational line in the friction log and blocks nothing.
+
+Paths under a `generated = true` artifact are the tool's to commit, when it regenerates
+the artifact. When the last cycle closes, any still dirty or untracked, other than dirt
+from before the run, are named once, in a `generated_paths_dirty` event on that cycle. It
+is informational and blocks nothing. A generated file the plan needs committed, such as a
+fixture a test reads, belongs in `ancillary_files` (#284).
 
 The reverse is reported too. When the last cycle closes, by `tdd advance` or by a final
 `tdd cycle skip`, any path the plan declares that no commit since `run start` touched is

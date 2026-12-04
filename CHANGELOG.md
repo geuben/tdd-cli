@@ -29,6 +29,15 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **A path listed in `ancillary_files` is committed even under a `generated = true`
+  artifact** (#284). It used to be classified as generated output, which no phase commit
+  stages, and an artifact whose `regenerate` hook reproduces the file byte for byte is
+  never stale, so nothing committed it. The run completed with only a
+  `declared_file_untouched` nudge and the file left untracked. A declared ancillary path
+  now lands in the GREEN or REFACTOR commit of the cycle that wrote it, as the README
+  describes. Undeclared generated output is unaffected. Generated output still dirty or
+  untracked when the last cycle closes is now named once, in a new informational
+  `generated_paths_dirty` event, so a dropped file shows in the friction log.
 - **vitest 5 suites are read** (#278). The vitest adapter read each suite's JSON report
   only from stdout, where vitest 5 does not print it, so `tdd run start` refused a
   vitest 5 project ("produced no JSON output") unless its `vitest.config` turned on the
