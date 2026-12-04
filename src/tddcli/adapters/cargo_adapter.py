@@ -58,7 +58,6 @@ from __future__ import annotations
 
 import re
 import shlex
-import time
 import tomllib
 from pathlib import Path
 
@@ -428,9 +427,8 @@ class CargoAdapter(Adapter):
             cmd = self._test_cmd()
             default = None
 
-        started = time.monotonic()
         code, out, err = self._run_suite(f"{cmd} 2>&1", env)
-        verdict.duration_ms = int((time.monotonic() - started) * 1000)
+        verdict.duration_ms = self.last_suite_ms
         combined = out + err
 
         passed, failed, failures = self._parse_run(combined, default=default)

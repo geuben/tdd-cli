@@ -68,7 +68,7 @@ def test_doctor_names_a_missing_node_modules(repo_multi):
 def test_doctor_does_not_check_node_modules_for_a_pytest_project(repo_multi):
     """The `node_modules present` check is vitest-specific — a pytest project has no
     `node_modules` either, and must not be flagged for lacking one."""
-    out = run_cli(repo_multi, "doctor")
+    out = run_cli(repo_multi, "doctor", "--all")
     checks = out["result"]["checks"]
     backend_checks = [c for c in checks if c.get("project") == "backend"]
     assert backend_checks, checks
@@ -113,7 +113,7 @@ def test_doctor_passes_gradle_wrapper_check_when_present(repo):
     (repo / "android-app" / "gradlew").write_text("#!/bin/sh\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "add wrapper")
-    out = run_cli(repo, "doctor")
+    out = run_cli(repo, "doctor", "--all")
     checks = _project_checks(out, "android-app")
     wrapper = [c for c in checks if c["check"] == "gradle wrapper present"]
     assert wrapper, checks
@@ -132,7 +132,7 @@ def test_doctor_skips_wrapper_check_for_system_gradle(repo):
 def test_doctor_does_not_check_wrapper_for_a_pytest_project(repo_multi):
     """The `gradle wrapper present` check is gradle-specific — a pytest project
     must not be flagged for lacking a wrapper."""
-    out = run_cli(repo_multi, "doctor")
+    out = run_cli(repo_multi, "doctor", "--all")
     checks = _project_checks(out, "backend")
     assert checks
     assert not any(c["check"] == "gradle wrapper present" for c in checks), checks
@@ -157,7 +157,7 @@ def test_doctor_flags_a_default_suite_that_reaches_override_files(repo):
         'pattern      = "contract/"\n'
         'test_command = "pytest contract"\n'
     )
-    out = run_cli(repo, "doctor")
+    out = run_cli(repo, "doctor", "--all")
     isolation = [
         c
         for c in out["result"]["checks"]
@@ -177,7 +177,7 @@ def test_doctor_flags_a_default_suite_that_reaches_override_files(repo):
         )
     )
     (repo / "tdd.toml").write_text(scoped)
-    out = run_cli(repo, "doctor")
+    out = run_cli(repo, "doctor", "--all")
     isolation = [
         c
         for c in out["result"]["checks"]

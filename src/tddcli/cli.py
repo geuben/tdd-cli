@@ -31,6 +31,7 @@ from . import (
     snapshot,
     wire,
 )
+from . import blocker_lint as blocker_lint_mod
 from . import (
     config as config_mod,
 )
@@ -47,6 +48,7 @@ from . import target_lint as target_lint_mod
 from .adapters.base import FAILED, NOT_COLLECTED
 from .advance import advance as do_advance
 from .advance import untouched_sentence
+from .blocker_lint import BLOCKER_KINDS
 from .envelope import (
     ENVELOPE_VERSION,
     VERB_SET_VERSION,
@@ -62,21 +64,6 @@ from .remote import RemoteLedger
 
 BASELINE_MAX_FAILURE_RATIO_DEFAULT = 0.5
 BASELINE_MIN_COLLECTED = 10
-
-BLOCKER_KINDS = {
-    "regression",
-    "target_unfixable",
-    "bad_red",
-    "plan_defect",
-    "tooling",
-    "context_exhausted",
-    # Failing, but not caused by this run — a flake, or something the baseline missed.
-    # Distinct from `regression`, which records a defect the run introduced.
-    "pre_existing_failure",
-    # Failing in a project that was never baselined — not attributable as a regression
-    # (no baseline to subtract) vs. `pre_existing_failure` (baseline exists but missed it).
-    "no_baseline_for_project",
-}
 
 
 def _worktree() -> Path:
@@ -480,6 +467,13 @@ def _split_checks(
     )
 
 
+def _doctor_listing(checks: list[dict], every: bool) -> dict:
+    """What doctor prints of its checks (#253): only the failing ones unless `--all`,
+    and how many ran either way."""
+    listed = checks if every else [c for c in checks if not c["ok"]]
+    return {"checks": listed, "checks_run": len(checks)}
+
+
 def cmd_doctor(args) -> Envelope:
     checks, check = _doctor_checklist()
     split = runner_mod.load()
@@ -489,7 +483,13 @@ def cmd_doctor(args) -> Envelope:
         return Envelope(
             ok=False,
             error="the runner cannot act as the agent",
-            result={"checks": checks, "projects": {}, "healthy": False, "mode": "split"},
+            result={
+                "checks": checks,
+                "checks_run": len(checks),
+                "projects": {},
+                "healthy": False,
+                "mode": "split",
+            },
             next_action=NextAction(Verb.RESOLVE_BLOCKER, "Resolve the failing checks above."),
         )
     worktree, repo = _locate()
@@ -500,7 +500,9 @@ def cmd_doctor(args) -> Envelope:
         check("tdd.toml valid", True, f"{len(cfg.projects)} projects")
     except config_mod.ConfigError as exc:
         check("tdd.toml valid", False, str(exc))
-        return Envelope(ok=False, error="configuration invalid", result={"checks": checks})
+        return Envelope(
+            ok=False, error="configuration invalid", result=_doctor_listing(checks, args.all)
+        )
 
     ledger = open_ledger(repo)
     remote = isinstance(ledger, RemoteLedger)
@@ -696,11 +698,29 @@ def cmd_doctor(args) -> Envelope:
     ok = all(c["ok"] for c in checks)
     return Envelope(
         ok=ok,
-        result={"checks": checks, "projects": projects, "healthy": ok, "mode": mode},
+        result={
+            **_doctor_listing(checks, args.all),
+            "projects": projects,
+            "healthy": ok,
+            "mode": mode,
+        },
         next_action=NextAction(
             Verb.CONFIRM_CYCLE_APPLICABLE if ok else Verb.RESOLVE_BLOCKER,
             "Environment is ready." if ok else "Resolve the failing checks above.",
         ),
+    )
+
+
+def _blocker_kind_refusal(plan_text: str) -> Envelope | None:
+    """R7.10b — refuse a plan whose text names a `tdd blocker` kind that is never accepted."""
+    findings = blocker_lint_mod.lint_text(plan_text)
+    if not findings:
+        return None
+    return failure(
+        "plan names blocker kinds that `tdd blocker` refuses",
+        reason="blocker_kind_lint",
+        findings=findings,
+        valid_kinds=sorted(BLOCKER_KINDS),
     )
 
 
@@ -730,6 +750,9 @@ def cmd_plan_register(args) -> Envelope:
                 reason="target_lint",
                 findings=lint_findings,
             )
+        refusal = _blocker_kind_refusal(gitutil.show_at_head(worktree, rel))
+        if refusal:
+            return refusal
 
     existing = ledger.contract_by_blob(rel, parsed.blob_sha)
     if existing:
@@ -979,6 +1002,14 @@ def cmd_run_start(args) -> Envelope:
                 reason="target_lint",
                 findings=lint_findings,
             )
+        # The plan as committed at HEAD is the copy the executor follows (R7.10b).
+        try:
+            plan_text = gitutil.show_at_head(worktree, rel)
+        except gitutil.GitError:
+            plan_text = ""
+        refusal = _blocker_kind_refusal(plan_text)
+        if refusal:
+            return refusal
 
     if declared_cycles and not args.baseline_all:
         declared_names = [p for c in declared_cycles for p in c.projects]
@@ -1591,13 +1622,6 @@ def cmd_sensitivity(args) -> Envelope:
         # A mutation that breaks collection also proves the test depends on the code.
         bites = bool(outcomes) and all(o in (FAILED, NOT_COLLECTED) for o in outcomes.values())
         evidence = next((v.target_evidence for v in verdicts if v.target_evidence), "")
-        ledger.record_sensitivity_mutation(
-            cycle["id"],
-            open_check["id"],
-            mutation_diff=gitutil.diff_text(worktree)[:20000],
-            observed_failure=failure_text[:4000],
-            evidence_line=evidence,
-        )
         if not bites:
             return Envelope(
                 ok=False,
@@ -1609,6 +1633,13 @@ def cmd_sensitivity(args) -> Envelope:
                     "Strengthen the mutation or the assertion, then check again.",
                 ),
             )
+        ledger.record_sensitivity_mutation(
+            cycle["id"],
+            open_check["id"],
+            mutation_diff=gitutil.diff_text(worktree)[:20000],
+            observed_failure=failure_text[:4000],
+            evidence_line=evidence,
+        )
         return Envelope(
             run={"id": run["id"], "cycle": cycle["ordinal"]},
             result={"outcomes": outcomes, "observed_failure": failure_text[:800]},
@@ -1633,6 +1664,20 @@ def cmd_sensitivity(args) -> Envelope:
                 Verb.RESOLVE_BLOCKER,
                 "The working tree does not match the pre-mutation state. Restore it by"
                 " hand before continuing.",
+            ),
+        )
+    completed = ledger.completed_sensitivity(cycle["id"])
+    if completed is None or completed["id"] != open_check["id"]:
+        return Envelope(
+            ok=False,
+            error="no sensitivity check made the target fail — nothing is verified",
+            run={"id": run["id"], "cycle": cycle["ordinal"]},
+            result={"restored": to_restore, "restored_ok": True},
+            next_action=NextAction(
+                Verb.RUN_SENSITIVITY_CHECK,
+                "Restored. No check made the target fail, so this cycle still needs a verified"
+                " sensitivity check: `tdd sensitivity begin`, mutate the behaviour under test,"
+                " `tdd sensitivity check`, then `tdd sensitivity end`.",
             ),
         )
     return Envelope(
@@ -2118,6 +2163,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_init)
 
     s = sub.add_parser("doctor", help="environment preflight")
+    s.add_argument("--all", action="store_true", help="also list the checks that passed")
     s.set_defaults(fn=cmd_doctor)
 
     plan = sub.add_parser("plan", help="plan contracts").add_subparsers(
