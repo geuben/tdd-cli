@@ -99,6 +99,20 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   and its guests both run this release. Mixed versions refuse nothing, but an older host
   still accepts `begin` then `end`, and an older guest still records a check that did not
   bite.
+- **The xctest source scan finds subclasses of a shared test base, and gives each class only
+  its own tests** (#281). When `xcodebuild -enumerate-tests` lists nothing, collection and
+  `tdd plan paths` scan the Swift sources under `test_paths`. That scan paired every class
+  in a file with every `func test…` in the file, so a file with two test classes produced
+  ids for tests neither class has, and it read class declarations inside comments. Each
+  class now gets the test methods declared in its own body or in an `extension` of it.
+  Comments and string literals are skipped. It also missed every class that subclasses a
+  shared base, such as `class OrderTests: StoreTestCase` where `StoreTestCase:
+  XCTestCase`. Those tests were left
+  out of the baseline, never rerun as untouched failures, and reported
+  `not_found_in_sources` by `tdd plan paths`. A class now counts when its superclass chain
+  reaches `XCTestCase` through classes declared in any file under `test_paths`.
+  A subclass also lists the test methods it inherits, as `xcodebuild` runs them. Each maps
+  to the file that declares it.
 
 ## [0.19.0] - 2026-11-08
 
