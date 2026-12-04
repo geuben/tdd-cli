@@ -31,6 +31,7 @@ from . import (
     snapshot,
     wire,
 )
+from . import blocker_lint as blocker_lint_mod
 from . import (
     config as config_mod,
 )
@@ -47,6 +48,7 @@ from . import target_lint as target_lint_mod
 from .adapters.base import FAILED, NOT_COLLECTED, PASSED
 from .advance import advance as do_advance
 from .advance import untouched_sentence
+from .blocker_lint import BLOCKER_KINDS
 from .envelope import (
     ENVELOPE_VERSION,
     VERB_SET_VERSION,
@@ -62,21 +64,6 @@ from .remote import RemoteLedger
 
 BASELINE_MAX_FAILURE_RATIO_DEFAULT = 0.5
 BASELINE_MIN_COLLECTED = 10
-
-BLOCKER_KINDS = {
-    "regression",
-    "target_unfixable",
-    "bad_red",
-    "plan_defect",
-    "tooling",
-    "context_exhausted",
-    # Failing, but not caused by this run — a flake, or something the baseline missed.
-    # Distinct from `regression`, which records a defect the run introduced.
-    "pre_existing_failure",
-    # Failing in a project that was never baselined — not attributable as a regression
-    # (no baseline to subtract) vs. `pre_existing_failure` (baseline exists but missed it).
-    "no_baseline_for_project",
-}
 
 
 def _worktree() -> Path:
@@ -724,6 +711,19 @@ def cmd_doctor(args) -> Envelope:
     )
 
 
+def _blocker_kind_refusal(plan_text: str) -> Envelope | None:
+    """R7.10b — refuse a plan whose text names a `tdd blocker` kind that is never accepted."""
+    findings = blocker_lint_mod.lint_text(plan_text)
+    if not findings:
+        return None
+    return failure(
+        "plan names blocker kinds that `tdd blocker` refuses",
+        reason="blocker_kind_lint",
+        findings=findings,
+        valid_kinds=sorted(BLOCKER_KINDS),
+    )
+
+
 def cmd_plan_register(args) -> Envelope:
     worktree, repo = _locate()
     cfg = config_mod.load(worktree)
@@ -750,6 +750,9 @@ def cmd_plan_register(args) -> Envelope:
                 reason="target_lint",
                 findings=lint_findings,
             )
+        refusal = _blocker_kind_refusal(gitutil.show_at_head(worktree, rel))
+        if refusal:
+            return refusal
 
     existing = ledger.contract_by_blob(rel, parsed.blob_sha)
     if existing:
@@ -999,6 +1002,14 @@ def cmd_run_start(args) -> Envelope:
                 reason="target_lint",
                 findings=lint_findings,
             )
+        # The plan as committed at HEAD is the copy the executor follows (R7.10b).
+        try:
+            plan_text = gitutil.show_at_head(worktree, rel)
+        except gitutil.GitError:
+            plan_text = ""
+        refusal = _blocker_kind_refusal(plan_text)
+        if refusal:
+            return refusal
 
     if declared_cycles and not args.baseline_all:
         declared_names = [p for c in declared_cycles for p in c.projects]

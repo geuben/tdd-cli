@@ -233,7 +233,7 @@ def staged_paths(worktree: Path) -> list[str]:
 def temporary_worktree(
     worktree: Path, sha: str, link_ignored_under: Sequence[str] = ()
 ) -> Generator[Path, None, None]:
-    tmp_dir = actor.current().make_temp_dir("tdd-probe-")
+    tmp_dir = actor.current().make_temp_dir("tdd-probe-", runner_readable=True)
     try:
         git(worktree, "worktree", "add", "--detach", str(tmp_dir), sha)
         for root in link_ignored_under:
@@ -248,8 +248,6 @@ def temporary_worktree(
                     continue
                 src = root_path / rel
                 dst = tmp_dir / root / rel
-                if dst.exists() or dst.is_symlink():
-                    continue
                 try:
                     actor.current().link(src, dst)
                 except OSError:

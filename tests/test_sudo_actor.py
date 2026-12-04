@@ -64,6 +64,30 @@ def test_spawned_commands_run_under_the_agents_umask(tmp_path, sudo_shim):
     assert modes == [0o644, 0o644]
 
 
+def _agent_tmpdir(tmp_path):
+    """Stands in for the agent's own `TMPDIR`: macOS's `/var/folders/...`, `pam_tmpdir`'s."""
+    agent_tmp = tmp_path / "agent-tmp"
+    agent_tmp.mkdir()
+    agent_tmp.chmod(0o700)
+    return agent_tmp
+
+
+def test_an_agent_temp_dir_stays_private_in_the_agents_tmpdir(tmp_path, sudo_shim):
+    agent_tmp = _agent_tmpdir(tmp_path)
+    actor = SudoActor(
+        sudo=str(sudo_shim.path),
+        agent="agent-x",
+        env={**os.environ, "TMPDIR": str(agent_tmp)},
+        umask=0o022,
+    )
+
+    root = actor.make_temp_dir("tdd-tree-hash-")
+    found = (root.parent, stat.S_IMODE(root.stat().st_mode))
+    actor.remove_tree(root)
+
+    assert found == (agent_tmp, 0o700)
+
+
 def test_file_operations_are_performed_as_the_agent(sudo_shim):
     """The runner's uid cannot write into the agent's worktree or its temp directories,
     so each operation is a helper process spawned as the agent."""
