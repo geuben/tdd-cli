@@ -9,7 +9,9 @@ RED — detected exactly, in every language, without parsing a line of source.
 
 from __future__ import annotations
 
+import os
 import re
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -50,6 +52,16 @@ class Classification:
         self.stubs = sorted(set(self.stubs) | chosen)
 
 
+def covered_by_ancillary(rel: str, ancillary: Iterable[str]) -> bool:
+    """True when an `ancillary_files` entry names `rel` or a directory above it (#283)."""
+    return any(rel == p or rel.startswith(p + "/") for p in map(os.path.normpath, ancillary))
+
+
+def path_forms(path: str, roots: Iterable[str]) -> set[str]:
+    """Every form a declared path may be committed under: as written, or under a root."""
+    return {os.path.normpath(path)} | {os.path.normpath(os.path.join(r, path)) for r in roots}
+
+
 def classify(
     config: Config,
     changed: set[str],
@@ -60,8 +72,11 @@ def classify(
     ignored: set[str] | None = None,
 ) -> Classification:
     out = Classification()
-    stub_set = set(declared.stub_expected) if declared else set()
     roots = {config.project(p).root for p in cycle_projects}
+    files_set = {f for p in (declared.files if declared else []) for f in path_forms(p, roots)}
+    stub_forms = {
+        f for p in (declared.stub_expected if declared else []) for f in path_forms(p, roots)
+    }
 
     for rel in sorted(changed):
         # build output is never authored, whether or not git tracks it (#98)
@@ -71,30 +86,39 @@ def classify(
         if rel in excluded:
             out.excluded.append(rel)
             continue
+        if covered_by_ancillary(rel, ancillary or ()):
+            out.ancillary.append(rel)
+            continue
         if config.is_generated(rel):  # R7.7
             out.generated.append(rel)
             continue
-        if rel in (ancillary or set()):
-            out.ancillary.append(rel)
-            continue
         owner = config.owning_project(rel)
         if owner is None or owner.root not in roots:
-            out.outside.append(rel)
+            # a cycle may declare a path outside its roots: a stub, else its implementation
+            if rel in stub_forms:
+                out.stubs.append(rel)
+            elif rel in files_set:
+                out.implementation.append(rel)
+            else:
+                out.outside.append(rel)
             continue
         if owner.is_test_file(rel):
             out.tests.append(rel)
-        elif rel in stub_set or owner.relative_to_root(rel) in stub_set:
+        elif rel in stub_forms:
             out.stubs.append(rel)
         else:
             out.implementation.append(rel)
     return out
 
 
-def paths_for_phase(phase: str, classification: Classification) -> list[str]:
+def paths_for_phase(
+    phase: str, classification: Classification, *, new_ancillary: Collection[str] = ()
+) -> list[str]:
+    # RED and PIN take an ancillary path absent from HEAD too: a fixture the test reads (#275)
     if phase == RED:
-        return sorted(classification.tests + classification.stubs)
+        return sorted([*classification.tests, *classification.stubs, *new_ancillary])
     if phase == PIN:
-        return sorted(classification.tests)
+        return sorted([*classification.tests, *new_ancillary])
     # GREEN and REFACTOR take everything authored inside the cycle's projects.
     return sorted(
         classification.tests

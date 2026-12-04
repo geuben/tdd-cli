@@ -24,10 +24,13 @@ leaves the target `not_found` (adoption, R8.9).
 Collection strategy (R10.3):
   Batch — `xcodebuild test -enumerate-tests` (Xcode 16+), parsing
            `BundleName/ClassName/testMethodName` lines from its output.
-  Per-file fallback — grep `class Foo: XCTestCase` and `func testBar()` from
-           Swift source files, deriving the bundle name from `-scheme` in
-           `test_command`.  One uncollectable file is recorded against itself
-           and cannot destroy the rest of the set.
+  Source-scan fallback — read every Swift file under `test_paths`, then keep
+           each class whose superclass chain reaches `XCTestCase` through the
+           classes those files declare, with the `func testBar()` methods in
+           its body, its extensions, or the classes it inherits from.  The
+           bundle name comes from `-scheme` in `test_command`.  One unreadable
+           file is recorded against itself and cannot destroy the rest of the
+           set.
 
 Config (`tdd.toml`):
 
@@ -79,12 +82,110 @@ _BUILD_FAILED_RE = re.compile(r"\*\* BUILD FAILED \*\*")
 #   AppTests/PollCadenceTests/testPollIntervalScalesOnlyUnderE2E
 _ENUMERATE_LINE_RE = re.compile(r"^[ \t]*(\w+)/(\w+)/(test\w+)[ \t]*$", re.MULTILINE)
 
-# Swift source patterns for the per-file grep fallback
-_CLASS_RE = re.compile(r"class\s+(\w+)\s*:\s*\w*XCTestCase\b")
-_METHOD_RE = re.compile(r"\bfunc\s+(test\w+)\s*\(")
+# Swift source patterns for the source-scan fallback.  A head is `class` or
+# `extension`, a name, then any clause up to the next `{` (`: Base, Proto`).
+_SWIFT_TOKEN_RE = re.compile(
+    r"(?P<head>\b(?P<kind>class|extension)\s+(?P<name>\w+)(?P<clause>[^{};]*)\{)"
+    r"|\bfunc\s+(?P<method>test\w+)\s*\("
+    r"|(?P<open>\{)|(?P<close>\})"
+)
+_SUPERCLASS_RE = re.compile(r"\s*:\s*(\w+)")
+# A root of a test class's superclass chain: `XCTestCase`, `MyXCTestCase`
+_ROOT_RE = re.compile(r"\w*XCTestCase")
 
 # Extract `-scheme SomeName` from test_command
 _SCHEME_RE = re.compile(r"-scheme[ \t]+(\S+)")
+
+
+def _blank_comments_and_strings(text: str) -> str:
+    """Return `text` with comments and string literals replaced by spaces.
+
+    Covers `//` comments, nested `/* … */` comments, `"…"` strings with
+    backslash escapes, and triple-quoted multi-line strings.  A string left
+    open ends at its line.  Newlines are kept, so a brace or a declaration
+    inside any of them is never read as code.
+    """
+    out: list[str] = []
+    i, n = 0, len(text)
+
+    def blank(start: int, end: int) -> None:
+        out.append("".join(c if c == "\n" else " " for c in text[start:end]))
+
+    while i < n:
+        if text.startswith("//", i):
+            end = text.find("\n", i)
+            end = n if end == -1 else end
+        elif text.startswith("/*", i):
+            depth, end = 1, i + 2
+            while end < n and depth:
+                if text.startswith("/*", end):
+                    depth, end = depth + 1, end + 2
+                elif text.startswith("*/", end):
+                    depth, end = depth - 1, end + 2
+                else:
+                    end += 1
+        elif text.startswith('"""', i):
+            end = text.find('"""', i + 3)
+            end = n if end == -1 else end + 3
+        elif text[i] == '"':
+            end = i + 1
+            while end < n and text[end] not in '"\n':
+                end += 2 if text[end] == "\\" else 1
+            end = min(end + 1, n)
+        else:
+            out.append(text[i])
+            i += 1
+            continue
+        blank(i, end)
+        i = end
+    return "".join(out)
+
+
+def _parse_swift(text: str) -> tuple[dict[str, str | None], dict[str, list[str]]]:
+    """Read the classes and test methods a Swift source declares.
+
+    Returns `(classes, methods)`: each declared class's superclass (the first
+    name after `:`, or None), and the `func test…(` names declared directly in
+    the body of each class or `extension`, keyed by type name.  A method in a
+    nested type's body, a function body or at file scope belongs to no type.
+    """
+    classes: dict[str, str | None] = {}
+    methods: dict[str, list[str]] = {}
+    scopes: list[str | None] = []  # type name for a type scope, None otherwise
+    for m in _SWIFT_TOKEN_RE.finditer(_blank_comments_and_strings(text)):
+        if m.group("head"):
+            name = m.group("name")
+            if m.group("kind") == "class":
+                sup = _SUPERCLASS_RE.match(m.group("clause"))
+                classes[name] = sup.group(1) if sup else None
+            scopes.append(name)
+        elif m.group("method"):
+            if scopes and scopes[-1] is not None:
+                methods.setdefault(scopes[-1], []).append(m.group("method"))
+        elif m.group("open"):
+            scopes.append(None)
+        elif scopes:
+            scopes.pop()
+    return classes, methods
+
+
+def _test_class_chain(name: str, classes: dict[str, str | None]) -> list[str] | None:
+    """`name` and its declared ancestors, nearest first, if the chain reaches a root.
+
+    Returns None when it does not: a superclass that is neither a root nor
+    declared ends the chain, and so does a cycle (`class A: B`, `class B: A`),
+    which a mid-edit tree can hold.
+    """
+    chain: list[str] = []
+    while name in classes and name not in chain:
+        chain.append(name)
+        superclass = classes[name]
+        if superclass is None:
+            return None
+        if _ROOT_RE.fullmatch(superclass):
+            return chain
+        name = superclass
+    return None
 
 
 def _id_from_run_match(m: re.Match) -> str:
@@ -159,16 +260,10 @@ class XCTestAdapter(Adapter):
             result.tests = batch
             return result
 
-        # Per-file fallback: grep Swift source files
-        bundle = self._bundle_from_test_command()
-        for path in self._test_files():
-            rel = str(path.relative_to(self.root))
-            try:
-                ids = self._grep_swift_tests(path, bundle)
-                result.tests |= ids
-            except OSError as exc:
-                result.failed_files[rel] = str(exc)
-
+        # Fallback: scan the Swift sources
+        targets, unreadable = self._scan_swift_sources()
+        result.tests = {self.qualify(native) for native in targets}
+        result.failed_files.update(unreadable)
         return result
 
     def _enumerate_tests(self) -> set[str] | None:
@@ -192,34 +287,56 @@ class XCTestAdapter(Adapter):
         }
         return ids if ids else None
 
-    def _grep_swift_tests(self, path: Path, bundle: str) -> set[str]:
-        """Extract test ids from a Swift source file without running xcodebuild.
+    def _scan_swift_sources(self) -> tuple[dict[str, list[str]], dict[str, str]]:
+        """Find test ids in the Swift sources under `test_paths`, without xcodebuild.
 
-        Finds every `class Foo: XCTestCase` block and every `func testBar()`
-        inside it, forming `bundle/Foo/testBar` ids.  Matches are file-order,
-        not scope-aware — a `func testHelper()` defined outside a test class
-        may be included.  The batch path is authoritative; this is a fallback.
+        Reads every file once, then keeps each class whose superclass chain
+        reaches a root (`…XCTestCase`) through classes declared in those files.
+        A class's tests are the `func testBar()` methods in its body or in an
+        `extension` of it, in any file, and those it inherits, as xcodebuild
+        runs them; an inherited id maps to the file of the nearest class in
+        the chain that declares the method.  Returns the map from native id to
+        the project-root-relative files declaring it, and the files that could not
+        be read (each recorded against itself alone).  The batch path is
+        authoritative; this is a fallback.
         """
-        text = path.read_text(encoding="utf-8", errors="replace")
-        ids: set[str] = set()
-        classes = _CLASS_RE.findall(text)
-        methods = _METHOD_RE.findall(text)
+        classes: dict[str, str | None] = {}
+        declared: dict[str, list[tuple[str, str]]] = {}  # type -> (method, file)
+        unreadable: dict[str, str] = {}
+        for path in self._test_files():
+            rel = str(path.relative_to(self.root))
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError as exc:
+                unreadable[rel] = str(exc)
+                continue
+            file_classes, file_methods = _parse_swift(text)
+            classes.update(file_classes)
+            for type_, methods in file_methods.items():
+                declared.setdefault(type_, []).extend((m, rel) for m in methods)
+
+        bundle = self._bundle_from_test_command()
+        targets: dict[str, list[str]] = {}
         for class_ in classes:
-            for method in methods:
-                ids.add(self.qualify(f"{bundle}/{class_}/{method}"))
-        return ids
+            chain = _test_class_chain(class_, classes)
+            if chain is None:
+                continue
+            # Each method maps to the nearest class in the chain that declares it.
+            nearest: dict[str, list[str]] = {}
+            for ancestor in chain:
+                own: dict[str, list[str]] = {}
+                for method, rel in declared.get(ancestor, []):
+                    files = own.setdefault(method, [])
+                    if rel not in files:
+                        files.append(rel)
+                for method, files in own.items():
+                    nearest.setdefault(method, files)
+            for method, files in nearest.items():
+                targets[f"{bundle}/{class_}/{method}"] = files
+        return targets, unreadable
 
     def scan_target_paths(self) -> dict[str, list[str]]:
-        bundle = self._bundle_from_test_command()
-        result: dict[str, list[str]] = {}
-        for path in self._test_files():
-            try:
-                for qualified_id in self._grep_swift_tests(path, bundle):
-                    native = self.strip(qualified_id)
-                    result.setdefault(native, []).append(str(path.relative_to(self.root)))
-            except OSError:
-                pass
-        return result
+        return self._scan_swift_sources()[0]
 
     # The base collect() calls these three; xctest overrides collect() entirely.
     def _collect_invocations(self):
