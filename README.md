@@ -775,6 +775,29 @@ There is no override flag for `services_unreachable`: a down stack yields no bel
 The resolution is to fix the stack or drop the project from this run. Presence of `health_command`
 is the marker that a project requires live services; no separate boolean is needed.
 
+### Checking the plan before a run starts
+
+Name a command in a top-level `[run]` table and `run start` runs it before anything else starts:
+
+```toml
+[run]
+pre_start = "uv run --locked --project scripts/py plan-stale-premises {plan}"
+```
+
+`{plan}` becomes the plan path `run start --plan` was given, shell-quoted, so a path with a space
+stays one word; every other character, braces included, reaches the shell unchanged. The command
+runs at the worktree root, after the plan's targets and blocker kinds are linted and before the
+`health_command` probe, the worktree claim and the baseline.
+
+If it exits non-zero, `run start` refuses with `reason: "pre_start_failed"`, the command's
+`exit_code`, and its `stdout` and `stderr` (each clipped to 4000 characters, keeping both ends).
+The `error` names the command as run, so it can be pasted to reproduce it. Nothing is written to
+the ledger and no suite runs. There is no override flag.
+
+tdd-cli treats every non-zero exit the same; the harness reads `exit_code` to tell them apart. For
+`plan-stale-premises`, for example, `1` means the plan is stale (send it back for re-planning) and
+anything else means the tool itself failed (fix it and retry).
+
 ### Untouched failures are rerun before they block
 
 When GREEN's whole-suite run or a close sweep finds a failure outside the cycle, `tdd advance`
