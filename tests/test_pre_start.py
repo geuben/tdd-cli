@@ -1,0 +1,61 @@
+"""[run] pre_start: a repo-configured check `run start` runs before anything
+else starts, refusing the run with pre_start_failed when it exits non-zero (#320).
+"""
+
+from __future__ import annotations
+
+import json
+
+from conftest import git, run_cli, write_plan
+from tddcli import gitutil
+from tddcli.ledger import Ledger
+
+PLAN = """---
+cycles:
+  - n: 1
+    project: backend
+    title: "adding two numbers"
+    test: "tests/test_add.py::test_add_two_numbers"
+---
+
+# Plan
+"""
+
+
+def _with_pre_start(repo, command):
+    toml = repo / "tdd.toml"
+    toml.write_text(toml.read_text() + "\n[run]\npre_start = " + json.dumps(command) + "\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "config: pre_start")
+
+
+def test_a_failing_pre_start_refuses_the_run_and_starts_nothing(repo, tmp_path):
+    counter = tmp_path / "suite-runs"
+    (repo / "backend/tests/test_smoke.py").write_text(
+        f"def test_smoke():\n    open({str(counter)!r}, 'a').write('x')\n"
+    )
+    _with_pre_start(repo, "echo stale-out; echo stale-err >&2; exit 1")
+    plan = write_plan(repo, PLAN)
+    run_cli(repo, "plan", "register", plan)
+    out = run_cli(repo, "run", "start", "--plan", plan)
+
+    assert {
+        "ok": out["ok"],
+        "error": out.get("error"),
+        "reason": out["result"].get("reason"),
+        "exit_code": out["result"].get("exit_code"),
+        "stdout": out["result"].get("stdout"),
+        "stderr": out["result"].get("stderr"),
+        "runs": len(Ledger(gitutil.repo_identity(repo)).all("SELECT id FROM run")),
+        "suite_ran": counter.exists(),
+    } == {
+        "ok": False,
+        "error": "pre_start refused the run: `echo stale-out; echo stale-err >&2; exit 1`"
+        " exited 1: stale-out\nstale-err",
+        "reason": "pre_start_failed",
+        "exit_code": 1,
+        "stdout": "stale-out\n",
+        "stderr": "stale-err\n",
+        "runs": 0,
+        "suite_ran": False,
+    }
