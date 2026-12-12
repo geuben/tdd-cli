@@ -89,3 +89,12 @@ def test_long_pre_start_output_is_clipped_at_both_ends(repo):
         )
         for stream in ("stdout", "stderr")
     } == {"stdout": (True, True, True), "stderr": (True, True, True)}
+
+
+def test_a_passing_pre_start_lets_the_run_start(repo):
+    _with_pre_start(repo, "test -f {plan}")
+    plan = write_plan(repo, PLAN)
+    run_cli(repo, "plan", "register", plan)
+    out = run_cli(repo, "run", "start", "--plan", plan)
+
+    assert (out["ok"], out["next_action"]["verb"]) == (True, "write_test")
