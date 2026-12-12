@@ -197,6 +197,7 @@ class Config:
     projects: dict[str, Project]
     artifacts: dict[str, Artifact]
     ignores: tuple[str, ...] = DEFAULT_IGNORES
+    pre_start: str | None = None
 
     def is_ignored(self, rel_path: str) -> bool:
         parts = Path(rel_path).parts
@@ -445,4 +446,5 @@ def load(worktree: Path) -> Config:
         projects=projects,
         artifacts=artifacts,
         ignores=DEFAULT_IGNORES + extra,
+        pre_start=raw.get("run", {}).get("pre_start"),
     )

@@ -1011,6 +1011,19 @@ def cmd_run_start(args) -> Envelope:
         if refusal:
             return refusal
 
+    if cfg.pre_start:
+        command = cfg.pre_start
+        rc, out, err = adapters.base.run_command(command, worktree, label="pre_start")
+        if rc != 0:
+            return failure(
+                "pre_start refused the run: "
+                f"{adapters.base.command_failure(command, rc, out + err)}",
+                reason="pre_start_failed",
+                exit_code=rc,
+                stdout=out,
+                stderr=err,
+            )
+
     if declared_cycles and not args.baseline_all:
         declared_names = [p for c in declared_cycles for p in c.projects]
         reachable_names = cfg.reachable_projects(declared_names)
