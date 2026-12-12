@@ -70,3 +70,22 @@ def test_plan_placeholder_is_the_quoted_plan_path(repo):
     out = run_cli(repo, "run", "start", "--plan", plan)
 
     assert out["result"].get("stdout") == "tasks/my plan.md|kept|---\n"
+
+
+def test_long_pre_start_output_is_clipped_at_both_ends(repo):
+    _with_pre_start(
+        repo, "printf 'HEAD%010000dTAIL' 0; printf 'HEAD%010000dTAIL' 0 >&2; exit 1"
+    )
+    plan = write_plan(repo, PLAN)
+    run_cli(repo, "plan", "register", plan)
+    out = run_cli(repo, "run", "start", "--plan", plan)
+    r = out["result"]
+
+    assert {
+        stream: (
+            r[stream].startswith("HEAD"),
+            r[stream].endswith("TAIL"),
+            len(r[stream]) <= 4020,
+        )
+        for stream in ("stdout", "stderr")
+    } == {"stdout": (True, True, True), "stderr": (True, True, True)}
