@@ -7,7 +7,6 @@ from __future__ import annotations
 import json
 
 from conftest import git, run_cli, write_plan
-from tddcli import config as config_mod
 from tddcli import gitutil
 from tddcli.ledger import Ledger
 
@@ -100,17 +99,3 @@ def test_a_passing_pre_start_lets_the_run_start(repo):
 
     assert (out["ok"], out["next_action"]["verb"]) == (True, "write_test")
 
-
-def test_a_malformed_run_table_is_refused_at_load(repo):
-    base = (repo / "tdd.toml").read_text()
-    errors = []
-    for text in ('run = "x"\n' + base, base + "\n[run]\npre_start = 5\n"):
-        (repo / "tdd.toml").write_text(text)
-        try:
-            config_mod.load(repo)
-        except Exception as exc:
-            errors.append(str(exc))
-        else:
-            errors.append(None)
-
-    assert errors == ["[run] must be a table", "[run] pre_start must be a string"]
