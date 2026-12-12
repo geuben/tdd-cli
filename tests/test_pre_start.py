@@ -59,3 +59,14 @@ def test_a_failing_pre_start_refuses_the_run_and_starts_nothing(repo, tmp_path):
         "runs": 0,
         "suite_ran": False,
     }
+
+
+def test_plan_placeholder_is_the_quoted_plan_path(repo):
+    _with_pre_start(
+        repo, "printf '%s|' {plan} ${PRE_START_UNSET:-kept}; head -n 1 {plan}; exit 1"
+    )
+    plan = write_plan(repo, PLAN, "tasks/my plan.md")
+    run_cli(repo, "plan", "register", plan)
+    out = run_cli(repo, "run", "start", "--plan", plan)
+
+    assert out["result"].get("stdout") == "tasks/my plan.md|kept|---\n"
