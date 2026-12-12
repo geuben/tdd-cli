@@ -63,9 +63,7 @@ def test_a_failing_pre_start_refuses_the_run_and_starts_nothing(repo, tmp_path):
 
 
 def test_plan_placeholder_is_the_quoted_plan_path(repo):
-    _with_pre_start(
-        repo, "printf '%s|' {plan} ${PRE_START_UNSET:-kept}; head -n 1 {plan}; exit 1"
-    )
+    _with_pre_start(repo, "printf '%s|' {plan} ${PRE_START_UNSET:-kept}; head -n 1 {plan}; exit 1")
     plan = write_plan(repo, PLAN, "tasks/my plan.md")
     run_cli(repo, "plan", "register", plan)
     out = run_cli(repo, "run", "start", "--plan", plan)
@@ -74,9 +72,7 @@ def test_plan_placeholder_is_the_quoted_plan_path(repo):
 
 
 def test_long_pre_start_output_is_clipped_at_both_ends(repo):
-    _with_pre_start(
-        repo, "printf 'HEAD%010000dTAIL' 0; printf 'HEAD%010000dTAIL' 0 >&2; exit 1"
-    )
+    _with_pre_start(repo, "printf 'HEAD%010000dTAIL' 0; printf 'HEAD%010000dTAIL' 0 >&2; exit 1")
     plan = write_plan(repo, PLAN)
     run_cli(repo, "plan", "register", plan)
     out = run_cli(repo, "run", "start", "--plan", plan)
