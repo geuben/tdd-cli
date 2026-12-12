@@ -441,10 +441,16 @@ def load(worktree: Path) -> Config:
     if not projects:
         raise ConfigError("no projects registered")
     extra = tuple(raw.get("ignore", []))
+    run = raw.get("run", {})
+    if not isinstance(run, dict):
+        raise ConfigError("[run] must be a table")
+    pre_start = run.get("pre_start")
+    if pre_start is not None and not isinstance(pre_start, str):
+        raise ConfigError("[run] pre_start must be a string")
     return Config(
         worktree=worktree,
         projects=projects,
         artifacts=artifacts,
         ignores=DEFAULT_IGNORES + extra,
-        pre_start=raw.get("run", {}).get("pre_start"),
+        pre_start=pre_start,
     )
