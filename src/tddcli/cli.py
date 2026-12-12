@@ -11,6 +11,7 @@ import difflib
 import json
 import os
 import pwd
+import shlex
 import socket
 import sys
 import time
@@ -1012,7 +1013,7 @@ def cmd_run_start(args) -> Envelope:
             return refusal
 
     if cfg.pre_start:
-        command = cfg.pre_start
+        command = cfg.pre_start.replace("{plan}", shlex.quote(rel))
         rc, out, err = adapters.base.run_command(command, worktree, label="pre_start")
         if rc != 0:
             return failure(
