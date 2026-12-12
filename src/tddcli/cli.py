@@ -1021,8 +1021,8 @@ def cmd_run_start(args) -> Envelope:
                 f"{adapters.base.command_failure(command, rc, out + err)}",
                 reason="pre_start_failed",
                 exit_code=rc,
-                stdout=out,
-                stderr=err,
+                stdout=adapters.base.clip_failure(out, 4000),
+                stderr=adapters.base.clip_failure(err, 4000),
             )
 
     if declared_cycles and not args.baseline_all:
