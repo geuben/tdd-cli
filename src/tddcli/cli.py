@@ -11,6 +11,7 @@ import difflib
 import json
 import os
 import pwd
+import shlex
 import socket
 import sys
 import time
@@ -1010,6 +1011,19 @@ def cmd_run_start(args) -> Envelope:
         refusal = _blocker_kind_refusal(plan_text)
         if refusal:
             return refusal
+
+    if cfg.pre_start:
+        command = cfg.pre_start.replace("{plan}", shlex.quote(rel))
+        rc, out, err = adapters.base.run_command(command, worktree, label="pre_start")
+        if rc != 0:
+            return failure(
+                "pre_start refused the run: "
+                f"{adapters.base.command_failure(command, rc, out + err)}",
+                reason="pre_start_failed",
+                exit_code=rc,
+                stdout=adapters.base.clip_failure(out, 4000),
+                stderr=adapters.base.clip_failure(err, 4000),
+            )
 
     if declared_cycles and not args.baseline_all:
         declared_names = [p for c in declared_cycles for p in c.projects]

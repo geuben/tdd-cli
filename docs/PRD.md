@@ -407,6 +407,11 @@ Requirements:
 - **R7.15** A project may declare `flaky_reruns`, a non-negative integer (default 1): how many
   times R9.1f reruns an untouched pre-existing failure before reporting it. `0` turns reruns
   off for that project. Any other value is refused when `tdd.toml` is loaded.
+- **R7.16** `tdd.toml` may declare a top-level `[run]` table with `pre_start`, a shell command.
+  `{plan}` in it is replaced by the plan path `run start --plan` was given (as the run records
+  it), shell-quoted, at every occurrence. Other text, braces included, passes to the shell
+  unchanged. A `[run]` that is not a table, or a `pre_start` that is not a string, is refused
+  when `tdd.toml` is loaded.
 
 ### 7.2 Plan front-matter
 
@@ -609,7 +614,7 @@ shell, so a runner that honours it would run the suite in another environment (i
 |---|---|
 | `tdd plan register <path>` | parse front-matter, resolve plan blob at HEAD, lint declared targets (grammar + root-prefix rules), store contract. Refuses with `reason: "target_lint"` and a `findings` list when any target can't match a collected id — e.g. pytest target missing `::`, vitest missing ` > `, gradle/xctest wrong separator, or target path that duplicates the project's `root`. Recovery: fix the spelling (the finding often carries a `suggestion`), or for a genuinely nested root path, create the directory first (the filesystem-existence check then exempts it). It then refuses with `reason: "blocker_kind_lint"` when the plan's text names a `tdd blocker --kind` that `tdd blocker` rejects (R7.10b); recovery is to name a kind from `valid_kinds`. |
 | `tdd plan paths <path>` | resolve every test id in the plan (from `test:` and `modifies_tests:` fields) to a repository-relative file path. Prints a human table by default; `--json` returns the envelope. Ids that cannot be resolved (no path in id grammar, id absent from scanned sources, or ambiguous across multiple files) appear in an `unresolved` list with a `reason`; the command still exits successfully so callers can act on partial results. |
-| `tdd run start --plan <path\|id>` | re-lints the stored contract's declared targets against the *current* `tdd.toml` (catching root/adapter drift since registration) before claiming the worktree — refuses with `reason: "target_lint"` if findings appear; re-lints the plan's blocker kinds as committed at HEAD and refuses with `reason: "blocker_kind_lint"` (R7.10b; a plan no longer at HEAD is not linted); refuses with `reason: "plan_already_delivered"`, `prior_run_id` (the earliest such run) and `ended_at` if a completed run of any contract registered under the same plan path exists in this source's ledger, before anything is claimed or run (blocked, abandoned and refused runs do not count; there is no override: to deliver the plan again, register a copy under a new path); then creates run, captures executor identity from environment, captures per-project baselines, verifies artifact freshness, opens cycle 1 |
+| `tdd run start --plan <path\|id>` | re-lints the stored contract's declared targets against the *current* `tdd.toml` (catching root/adapter drift since registration) before claiming the worktree — refuses with `reason: "target_lint"` if findings appear; re-lints the plan's blocker kinds as committed at HEAD and refuses with `reason: "blocker_kind_lint"` (R7.10b; a plan no longer at HEAD is not linted); runs the repo's `[run] pre_start` command and refuses with `reason: "pre_start_failed"` when it exits non-zero (R9.5k); refuses with `reason: "plan_already_delivered"`, `prior_run_id` (the earliest such run) and `ended_at` if a completed run of any contract registered under the same plan path exists in this source's ledger, before anything is claimed or run (blocked, abandoned and refused runs do not count; there is no override: to deliver the plan again, register a copy under a new path); then creates run, captures executor identity from environment, captures per-project baselines, verifies artifact freshness, opens cycle 1 |
 
 ### 8.3 The loop
 | Command | Behaviour |
@@ -842,6 +847,14 @@ For the passed-on-arrival case, which occurred in 4 of 8 executed cycles in the 
   before R9.5a's checks and R9.5g's ratio gate, and `--accept-baseline` does not override it. A
   project with no tests and no collection errors is exempt, as in R9.5a. Nothing is written to
   the ledger (issue #99).
+- **R9.5k** When `pre_start` (R7.16) is declared, `run start` runs it at the worktree root, after
+  the refusals that read only the arguments, the tree and the plan (`target_lint`,
+  `blocker_kind_lint`), and before `health_command` (R9.5i), the claim and any baseline. A
+  non-zero exit refuses with `reason: "pre_start_failed"`, `exit_code`, and the command's
+  `stdout` and `stderr`, each clipped to 4000 characters keeping both ends. The `error` names the
+  command as run. Nothing is written to the ledger and no suite runs. Every non-zero exit is the
+  same refusal: what an exit code means is the command's business, and the caller reads
+  `exit_code`. There is no override (#320).
 
 ### 9.3 Contract cycles
 - **R9.8** A cycle may declare multiple target tests, spanning multiple projects, **only** if the

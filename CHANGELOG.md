@@ -6,6 +6,14 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`[run] pre_start`: a check `tdd run start` runs before anything else starts** (#320). A
+  command in `tdd.toml`, with `{plan}` replaced by the shell-quoted plan path, runs at the
+  worktree root before the health check, the claim and the baseline. A non-zero exit refuses
+  with `reason: "pre_start_failed"`, `exit_code`, `stdout` and `stderr`, and writes nothing. A
+  malformed `[run]` table is refused when `tdd.toml` is loaded.
+
 ## [0.20.0] - 2026-12-04
 
 ### Added
