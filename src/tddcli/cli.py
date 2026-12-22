@@ -46,7 +46,13 @@ from . import ledger as ledger_mod
 from . import runner as runner_mod
 from . import service as service_mod
 from . import target_lint as target_lint_mod
-from .adapters.base import FAILED, NOT_COLLECTED, PASSED
+from .adapters.base import (
+    DEPENDENCY_UNRESOLVED,
+    FAILED,
+    NOT_COLLECTED,
+    PASSED,
+    unresolved_dependencies,
+)
 from .advance import advance as do_advance
 from .advance import untouched_sentence
 from .blocker_lint import BLOCKER_KINDS
@@ -1633,6 +1639,24 @@ def cmd_sensitivity(args) -> Envelope:
         outcomes, _, verdicts, failure_text = engine.run_projects(
             projects, targets, cycle, "SENSITIVITY", False, target_only=True
         )
+        # A build that could not resolve the target's dependencies ran nothing (R8.6b, #322).
+        if any(o == DEPENDENCY_UNRESOLVED for o in outcomes.values()):
+            return Envelope(
+                ok=False,
+                error="the build could not resolve the target's dependencies under the mutation, so"
+                " nothing ran and nothing was recorded",
+                run={"id": run["id"], "cycle": cycle["ordinal"]},
+                result={
+                    "outcomes": outcomes,
+                    "unresolved_dependencies": unresolved_dependencies(verdicts),
+                },
+                next_action=NextAction(
+                    Verb.RUN_SENSITIVITY_CHECK,
+                    "Nothing was recorded. Resolve the dependencies from a context that can reach the"
+                    " repository, or mutate the code rather than its dependencies, then"
+                    " `tdd sensitivity check` again.",
+                ),
+            )
         reached = {
             row["target_test"]
             for row in ledger.invocations(cycle["id"])

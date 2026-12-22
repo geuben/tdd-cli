@@ -697,6 +697,10 @@ For the passed-on-arrival case, which occurred in 4 of 8 executed cycles in the 
   This holds once an earlier run in the same cycle has reached the target, which shows the
   tooling reports without the mutation. Before that, `check` fails with the runner's message
   instead; it never says the test pins nothing (#276).
+- **R8.6b** A check whose run could not resolve the target's dependencies
+  (`dependency_unresolved`) observed nothing. It is refused (`ok: false`,
+  `result.unresolved_dependencies`) and records nothing, so it is neither a bite nor a
+  sign that the test pins nothing (#322).
 
 ### 8.5 Reporting
 | Command | Behaviour |

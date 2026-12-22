@@ -55,7 +55,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   under `result.failure`. Resolve them from a context that can reach the repository, then
   `tdd advance --retry`. Nothing is committed and no stub is asked for. The verb set does
   not change. The same holds at GREEN, where the reply was `write_implementation` ("Target
-  still failing").
+  still failing"). `tdd sensitivity check` used to count such a run as the mutation making
+  the target fail, and recorded a bite. It now refuses with `ok: false` and records nothing.
 
 ## [0.20.0] - 2026-12-04
 
