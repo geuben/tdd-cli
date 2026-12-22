@@ -40,6 +40,7 @@ class Verdict:
     duration_ms: int = 0
     error: str | None = None
     failure_details: dict[str, FailureDetail] = field(default_factory=dict)
+    unresolved_dependencies: list[str] = field(default_factory=list)
 
 
 @dataclass

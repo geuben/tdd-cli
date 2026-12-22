@@ -467,3 +467,103 @@ def test_stub_hint_mentions_compile_and_not_collected(tmp_path):
     hint = adapter.stub_hint()
     assert "compile" in hint.lower()
     assert "not_collected" in hint
+
+
+# ---------------------------------------------------------------------------
+# A dependency the build cannot resolve (#322)
+# ---------------------------------------------------------------------------
+
+# Captured from Gradle 8.14.3 (a `java` project, `gradle test --tests ...`), 2026-12-12.
+UNREACHABLE_OUT = """\
+> Task :compileJava NO-SOURCE
+> Task :processResources NO-SOURCE
+> Task :classes UP-TO-DATE
+> Task :compileTestJava FAILED
+1 actionable task: 1 executed
+"""
+
+UNREACHABLE_ERR = """\
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':compileTestJava'.
+> Could not resolve all files for configuration ':testCompileClasspath'.
+   > Could not resolve com.example:some-lib:1.2.3.
+     Required by:
+         root project :
+      > Could not resolve com.example:some-lib:1.2.3.
+         > Could not get resource 'https://repo.maven.apache.org/maven2/com/example/some-lib/1.2.3/some-lib-1.2.3.pom'.
+            > Could not GET 'https://repo.maven.apache.org/maven2/com/example/some-lib/1.2.3/some-lib-1.2.3.pom'. Received status code 403 from server: Forbidden
+
+BUILD FAILED in 1s
+"""
+
+OFFLINE_ERR = """\
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':compileTestJava'.
+> Could not resolve all files for configuration ':testCompileClasspath'.
+   > Could not resolve com.example:some-lib:1.2.3.
+     Required by:
+         root project :
+      > No cached version of com.example:some-lib:1.2.3 available for offline mode.
+   > Could not resolve org.example:other-lib:4.5.
+     Required by:
+         root project :
+      > No cached version of org.example:other-lib:4.5 available for offline mode.
+
+BUILD FAILED in 3s
+"""
+
+NOT_IN_REPOSITORY_OUT = """\
+> Task :compileJava NO-SOURCE
+> Task :processResources NO-SOURCE
+> Task :classes UP-TO-DATE
+> Task :compileTestJava
+> Task :processTestResources NO-SOURCE
+> Task :testClasses
+> Task :test FAILED
+2 actionable tasks: 2 executed
+"""
+
+NOT_IN_REPOSITORY_ERR = """\
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':test'.
+> Could not resolve all files for configuration ':testRuntimeClasspath'.
+   > Could not find com.example:runtime-lib:2.0.0.
+     Searched in the following locations:
+       - file:/tmp/gp-repo/com/example/runtime-lib/2.0.0/runtime-lib-2.0.0.pom
+     Required by:
+         root project :
+
+BUILD FAILED in 3s
+"""
+
+
+def test_a_dependency_resolution_failure_is_dependency_unresolved_with_its_coordinates(tmp_path):
+    outputs = {
+        "unreachable": (UNREACHABLE_OUT, UNREACHABLE_ERR),
+        "offline": ("", OFFLINE_ERR),
+        "not in repository": (NOT_IN_REPOSITORY_OUT, NOT_IN_REPOSITORY_ERR),
+    }
+    found = {}
+    for name, (out, err) in outputs.items():
+        (tmp_path / name).mkdir()
+        adapter = make_adapter(tmp_path / name)
+        with patch.object(type(adapter), "_run_suite", return_value=(1, out, err)):
+            verdict = adapter.run(PASS, target_only=True)
+        found[name] = (verdict.target_outcome, verdict.unresolved_dependencies)
+    assert found == {
+        "unreachable": ("dependency_unresolved", ["com.example:some-lib:1.2.3"]),
+        "offline": (
+            "dependency_unresolved",
+            ["com.example:some-lib:1.2.3", "org.example:other-lib:4.5"],
+        ),
+        "not in repository": ("dependency_unresolved", ["com.example:runtime-lib:2.0.0"]),
+    }
