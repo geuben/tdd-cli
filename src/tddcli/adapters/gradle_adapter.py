@@ -26,6 +26,13 @@ the assertion failure.  The discriminator is not "BUILD FAILED" (a *test*
 failure prints that too) but *whether any fresh JUnit XML was produced*: tests
 that ran leave results, a compile error leaves none.
 
+A *dependency-resolution* failure is not a compile failure. When Gradle stops at
+`Could not resolve all files for configuration …` (no network, or a Gradle home without the
+artifact), nothing in the test or the code is wrong, so a targeted run's outcome is
+`dependency_unresolved`. `Verdict.unresolved_dependencies` holds the coordinates from
+Gradle's `Could not resolve <group:name:version>.` and
+`Could not find <group:name:version>.` lines (#322).
+
 Stale results (R10.3): Gradle leaves the previous run's XML on disk and skips
 up-to-date tasks, so a targeted `--tests` run could otherwise be scored against
 another test's old XML.  The adapter deletes the result files before each run —
@@ -66,6 +73,7 @@ from xml.etree import ElementTree
 
 from .. import actor
 from .base import (
+    DEPENDENCY_UNRESOLVED,
     FAILED,
     NOT_COLLECTED,
     PASSED,
@@ -87,6 +95,15 @@ _BUILD_FAILED_RE = re.compile(r"BUILD FAILED")
 # A --tests filter that matched nothing: the target is not_found, not a failure.
 #   > No tests found for given includes: [com.example.FooTest.bar](--tests filter)
 _NO_TESTS_RE = re.compile(r"No tests found for given includes")
+
+# A build that stopped resolving dependencies, before compiling anything (#322).
+#   > Could not resolve all files for configuration ':testCompileClasspath'.
+_UNRESOLVED_RE = re.compile(r"Could not resolve all \w+ for configuration")
+
+# One unresolved coordinate:   > Could not resolve com.example:some-lib:1.2.3.
+_COORDINATE_RE = re.compile(
+    r"Could not (?:resolve|find) (?P<coordinate>[^\s:]+:[^\s:]+:[^\s:]+)\.$", re.MULTILINE
+)
 
 # Kotlin compiler errors ("e: file:line:col: message") and javac errors.
 _KOTLIN_ERROR_RE = re.compile(r"^e: .*$", re.MULTILINE)
@@ -335,7 +352,13 @@ class GradleAdapter(Adapter):
                 return verdict  # target stays NOT_FOUND; empty full run is clean
             if code != 0 or _BUILD_FAILED_RE.search(combined):
                 errors = self._build_errors(combined)
-                if target is not None:
+                if target is not None and _UNRESOLVED_RE.search(combined):
+                    verdict.target_outcome = DEPENDENCY_UNRESOLVED
+                    verdict.target_failure = errors
+                    verdict.unresolved_dependencies = list(
+                        dict.fromkeys(m["coordinate"] for m in _COORDINATE_RE.finditer(combined))
+                    )
+                elif target is not None:
                     verdict.target_outcome = NOT_COLLECTED
                     verdict.target_failure = errors
                 else:

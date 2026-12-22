@@ -13,6 +13,7 @@ from ..envelope import heartbeat
 
 NOT_FOUND = "not_found"
 NOT_COLLECTED = "not_collected"
+DEPENDENCY_UNRESOLVED = "dependency_unresolved"
 PASSED = "passed"
 FAILED = "failed"
 
