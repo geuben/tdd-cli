@@ -17,7 +17,14 @@ from unittest.mock import patch
 
 from conftest import git, run_cli, write_plan
 from tddcli import config as config_mod
-from tddcli.adapters.base import FAILED, NOT_COLLECTED, NOT_FOUND, PASSED
+from tddcli.adapters.base import (
+    FAILED,
+    NOT_COLLECTED,
+    NOT_FOUND,
+    PASSED,
+    Verdict,
+    unresolved_dependencies,
+)
 from tddcli.adapters.gradle_adapter import _METHOD_RE, GradleAdapter
 
 # ---------------------------------------------------------------------------
@@ -686,3 +693,44 @@ def test_run_start_names_the_dependencies_a_broken_baseline_cannot_resolve(repo_
             f"> Could not resolve {COORDINATE}.",
         ],
     )
+
+
+def test_only_a_whole_line_group_name_version_is_a_coordinate(tmp_path):
+    err = (
+        "> Could not resolve all dependencies for configuration ':testRuntimeClasspath'.\n"
+        "   > Could not resolve com.example:lib:1.0:sources.\n"
+        "   > Could not resolve com.example:other:2.0. Retrying\n"
+        "BUILD FAILED in 1s\n"
+    )
+    adapter = make_adapter(tmp_path)
+    with patch.object(type(adapter), "_run_suite", return_value=(1, "", err)):
+        verdict = adapter.run(PASS, target_only=True)
+    assert (verdict.target_outcome, verdict.unresolved_dependencies) == (
+        "dependency_unresolved",
+        [],
+    )
+
+
+def test_unresolved_dependencies_takes_each_coordinate_once_across_verdicts():
+    verdicts = [
+        Verdict(project="a", adapter="gradle", unresolved_dependencies=["g:x:1", "g:y:2"]),
+        Verdict(project="b", adapter="gradle"),
+        Verdict(project="c", adapter="gradle", unresolved_dependencies=["g:y:2", "g:z:3"]),
+    ]
+    assert unresolved_dependencies(verdicts) == ["g:x:1", "g:y:2", "g:z:3"]
+
+
+def test_the_resolve_blocker_reply_names_the_target_its_coordinates_and_the_build_message(
+    repo_gradle,
+):
+    plan = write_plan(repo_gradle, NEW_TEST_PLAN)
+    assert run_cli(repo_gradle, "plan", "register", plan)["ok"]
+    assert run_cli(repo_gradle, "run", "start", "--plan", plan)["ok"]
+    write_new_test(repo_gradle, "fail")
+    leave_unresolved(repo_gradle)
+    reply = run_cli(repo_gradle, "advance")
+    detail = reply["next_action"]["detail"]
+    target = "android::com.example.NewTest/usesLib"
+    assert detail.startswith(f"{target} did not run: its build could not resolve {COORDINATE}.")
+    assert "`tdd blocker --kind tooling" in detail
+    assert "Could not resolve all files for configuration" in reply["result"]["failure"]
