@@ -44,6 +44,11 @@ class Verdict:
     unresolved_dependencies: list[str] = field(default_factory=list)
 
 
+def unresolved_dependencies(verdicts: list[Verdict]) -> list[str]:
+    """Every coordinate the verdicts' builds could not resolve, each once, in the order seen."""
+    return list(dict.fromkeys(c for v in verdicts for c in v.unresolved_dependencies))
+
+
 @dataclass
 class GateResult:
     ok: bool

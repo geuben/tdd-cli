@@ -494,7 +494,12 @@ for fast JVM unit tests, `connectedDebugAndroidTest` for instrumented tests on a
 (give those a longer `timeout` and a `lease` so only one run touches the device at a time).
 A *compile* failure maps to `not_collected`, not `failed`: Kotlin has no separate
 collection phase, so a stub referencing a missing symbol fails the build, and the "stub
-before RED" discipline holds exactly as it does for a Python import error.
+before RED" discipline holds exactly as it does for a Python import error. A build that
+stops resolving dependencies (`Could not resolve all files for configuration …`) runs no test
+either, but nothing in the test or the code is wrong: the target is `dependency_unresolved`,
+and `tdd advance` replies `resolve_blocker` with the coordinates Gradle could not resolve.
+Resolve them from a context that can reach the repository (run the target's test class once:
+a compile-only task fills only the compile classpath), then `tdd advance --retry`.
 
 ```toml
 [project.android-app]

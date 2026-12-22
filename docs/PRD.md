@@ -158,7 +158,7 @@ One execution of one project's test suite. **Never overwritten; append-only.**
 | Field | Notes |
 |---|---|
 | `id`, `cycle_id`, `phase_at_invocation`, `project`, `adapter` | |
-| `target_test`, `target_outcome` | `passed` / `failed` / `not_collected` / `not_found` |
+| `target_test`, `target_outcome` | `passed` / `failed` / `not_collected` / `not_found` / `dependency_unresolved` |
 | `target_failure_excerpt` | truncated |
 | `total_passed`, `total_failed` | |
 | `other_failures` | after baseline subtraction (§9.2) |
@@ -269,6 +269,14 @@ Outcomes that are not simple advancement:
 - **Target not collected** (import error, missing module) → distinguished from `not_found`
   (identifier matches nothing). Not-collected is a legitimate RED in `AWAITING_TEST` if the plan
   declares a stub step; otherwise `next_action` directs stub creation. Never routes to a human.
+- **Target's dependencies unresolved** (gradle: `Could not resolve all files for
+  configuration …`) → `dependency_unresolved`, distinct from `not_collected`: the build
+  stopped before compiling anything, for a reason in the environment (no network, another
+  Gradle home) or a coordinate the repository lacks, not in the test. In `AWAITING_TEST`
+  and `AWAITING_PIN` the phase holds, nothing is committed and no stub is asked for;
+  `next_action` is `resolve_blocker`, with the targets under `result.dependency_unresolved`,
+  the coordinates under `result.unresolved_dependencies` and the build's message under
+  `result.failure`. Resolve them, then `tdd advance --retry` (#322).
 - **New failures elsewhere** → phase holds, `next_action` names the regressed tests. An untouched
   pre-existing failure is rerun alone first; one that passes does not hold the phase (R9.1f).
 - **Nothing changed since the last invocation** → refused with `no_change_since_last_run`, to stop
