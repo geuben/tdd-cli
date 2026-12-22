@@ -316,8 +316,16 @@ class GradleAdapter(Adapter):
 
     def _build_errors(self, combined: str) -> str:
         """Lines that explain why a run produced no tests: compiler errors and
-        Gradle's own failure report."""
-        wanted = ("e: ", ": error:", "FAILED", "FAILURE:", "What went wrong", "Execution failed")
+        Gradle's own failure report, including the dependencies it could not resolve."""
+        wanted = (
+            "e: ",
+            ": error:",
+            "FAILED",
+            "FAILURE:",
+            "What went wrong",
+            "Execution failed",
+            "Could not ",
+        )
         lines = [line for line in combined.splitlines() if any(w in line for w in wanted)]
         return clip_failure("\n".join(lines)) if lines else clip_failure(combined)
 

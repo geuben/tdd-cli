@@ -56,7 +56,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   `tdd advance --retry`. Nothing is committed and no stub is asked for. The verb set does
   not change. The same holds at GREEN, where the reply was `write_implementation` ("Target
   still failing"). `tdd sensitivity check` used to count such a run as the mutation making
-  the target fail, and recorded a bite. It now refuses with `ok: false` and records nothing.
+  the target fail, and recorded a bite. It now refuses with `ok: false` and records nothing. A run
+  without a target keeps Gradle's `Could not resolve …` and `Could not find …` lines in its
+  error, so `run start` refuses such a baseline as `baseline_unreadable` naming the
+  coordinates, where it used to say only which task failed.
 
 ## [0.20.0] - 2026-12-04
 

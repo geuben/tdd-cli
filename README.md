@@ -499,7 +499,9 @@ stops resolving dependencies (`Could not resolve all files for configuration …
 either, but nothing in the test or the code is wrong: the target is `dependency_unresolved`,
 and `tdd advance` replies `resolve_blocker` with the coordinates Gradle could not resolve.
 Resolve them from a context that can reach the repository (run the target's test class once:
-a compile-only task fills only the compile classpath), then `tdd advance --retry`.
+a compile-only task fills only the compile classpath), then `tdd advance --retry`. A run without a target, such as the baseline,
+names the same coordinates in its error, so `tdd run start` refuses such a baseline as
+`baseline_unreadable` with Gradle's `Could not resolve` lines.
 
 ```toml
 [project.android-app]
