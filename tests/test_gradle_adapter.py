@@ -634,3 +634,18 @@ def test_an_unresolved_dependency_at_red_or_pin_asks_to_resolve_it_not_for_a_stu
     target = "android::com.example.NewTest/usesLib"
     expected = ("resolve_blocker", [target], [COORDINATE], True)
     assert replies == {"red": expected, "pin": expected}
+
+
+def test_an_unresolved_dependency_at_green_asks_to_resolve_it(repo_gradle):
+    plan = write_plan(repo_gradle, NEW_TEST_PLAN)
+    assert run_cli(repo_gradle, "plan", "register", plan)["ok"]
+    assert run_cli(repo_gradle, "run", "start", "--plan", plan)["ok"]
+    write_new_test(repo_gradle, "fail")
+    assert run_cli(repo_gradle, "advance")["next_action"]["verb"] == "write_implementation"
+    write_new_test(repo_gradle, "pass")
+    leave_unresolved(repo_gradle)
+    reply = run_cli(repo_gradle, "advance")
+    assert (
+        reply["next_action"]["verb"],
+        reply["result"].get("unresolved_dependencies"),
+    ) == ("resolve_blocker", [COORDINATE])
