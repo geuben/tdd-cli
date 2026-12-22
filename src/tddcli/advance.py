@@ -473,9 +473,12 @@ def _handle_impl(engine: Engine, cycle, retried: bool) -> Envelope:
     # it is learned from the target alone. Only a passing target earns the whole-suite
     # run (R9.1b) that decides GREEN, and that run is the attempt's last row, which the
     # close sweep's skip reads.
-    first, _, _, first_failure = engine.run_projects(
+    first, _, first_verdicts, first_failure = engine.run_projects(
         projects, targets, cycle, AWAITING_IMPL, retried, target_only=True
     )
+    reply = _dependency_unresolved(engine, cycle, first, first_verdicts, first_failure)
+    if reply is not None:
+        return reply
     if not all(o == PASSED for o in first.values()):
         return _reply(
             engine,

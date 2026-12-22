@@ -272,8 +272,9 @@ Outcomes that are not simple advancement:
 - **Target's dependencies unresolved** (gradle: `Could not resolve all files for
   configuration …`) → `dependency_unresolved`, distinct from `not_collected`: the build
   stopped before compiling anything, for a reason in the environment (no network, another
-  Gradle home) or a coordinate the repository lacks, not in the test. In `AWAITING_TEST`
-  and `AWAITING_PIN` the phase holds, nothing is committed and no stub is asked for;
+  Gradle home) or a coordinate the repository lacks, not in the test. In `AWAITING_TEST`,
+  `AWAITING_PIN` and `AWAITING_IMPL` (whose target-only first run, R9.1e, is where it shows)
+  the phase holds, nothing is committed and no stub is asked for;
   `next_action` is `resolve_blocker`, with the targets under `result.dependency_unresolved`,
   the coordinates under `result.unresolved_dependencies` and the build's message under
   `result.failure`. Resolve them, then `tdd advance --retry` (#322).

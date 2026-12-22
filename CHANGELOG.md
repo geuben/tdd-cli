@@ -54,7 +54,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   unresolved coordinates under `result.unresolved_dependencies` and the build's message
   under `result.failure`. Resolve them from a context that can reach the repository, then
   `tdd advance --retry`. Nothing is committed and no stub is asked for. The verb set does
-  not change.
+  not change. The same holds at GREEN, where the reply was `write_implementation` ("Target
+  still failing").
 
 ## [0.20.0] - 2026-12-04
 
