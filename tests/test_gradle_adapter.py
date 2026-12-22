@@ -15,7 +15,7 @@ import shutil
 from pathlib import Path
 from unittest.mock import patch
 
-from conftest import run_cli, write_plan
+from conftest import git, run_cli, write_plan
 from tddcli import config as config_mod
 from tddcli.adapters.base import FAILED, NOT_COLLECTED, NOT_FOUND, PASSED
 from tddcli.adapters.gradle_adapter import _METHOD_RE, GradleAdapter
@@ -667,3 +667,22 @@ def test_a_sensitivity_check_that_cannot_resolve_dependencies_records_nothing(re
         check["result"].get("unresolved_dependencies"),
         end["ok"],
     ) == (False, "run_sensitivity_check", [COORDINATE], False)
+
+
+def test_run_start_names_the_dependencies_a_broken_baseline_cannot_resolve(repo_gradle):
+    leave_unresolved(repo_gradle)
+    git(repo_gradle, "commit", "-qam", "depend on a library the build cannot resolve")
+    plan = write_plan(repo_gradle, NEW_TEST_PLAN)
+    assert run_cli(repo_gradle, "plan", "register", plan)["ok"]
+    reply = run_cli(repo_gradle, "run", "start", "--plan", plan)
+    defects = [p["defect"] for p in reply["result"].get("projects", [])]
+    assert (
+        reply["result"].get("reason"),
+        [ln.strip() for d in defects for ln in d.splitlines() if "Could not" in ln],
+    ) == (
+        "baseline_unreadable",
+        [
+            "> Could not resolve all files for configuration ':debugUnitTestCompileClasspath'.",
+            f"> Could not resolve {COORDINATE}.",
+        ],
+    )
