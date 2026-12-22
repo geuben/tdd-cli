@@ -649,3 +649,21 @@ def test_an_unresolved_dependency_at_green_asks_to_resolve_it(repo_gradle):
         reply["next_action"]["verb"],
         reply["result"].get("unresolved_dependencies"),
     ) == ("resolve_blocker", [COORDINATE])
+
+
+def test_a_sensitivity_check_that_cannot_resolve_dependencies_records_nothing(repo_gradle):
+    plan = write_plan(repo_gradle, PIN_NEW_TEST_PLAN)
+    assert run_cli(repo_gradle, "plan", "register", plan)["ok"]
+    assert run_cli(repo_gradle, "run", "start", "--plan", plan)["ok"]
+    write_new_test(repo_gradle, "pass")
+    assert run_cli(repo_gradle, "advance")["next_action"]["verb"] == "run_sensitivity_check"
+    assert run_cli(repo_gradle, "sensitivity", "begin")["ok"]
+    leave_unresolved(repo_gradle)
+    check = run_cli(repo_gradle, "sensitivity", "check")
+    end = run_cli(repo_gradle, "sensitivity", "end")
+    assert (
+        check["ok"],
+        check["next_action"]["verb"],
+        check["result"].get("unresolved_dependencies"),
+        end["ok"],
+    ) == (False, "run_sensitivity_check", [COORDINATE], False)
