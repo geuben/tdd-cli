@@ -3,15 +3,19 @@
 All tests run without a JDK, Gradle, or the Android SDK installed: they
 exercise the XML parsing, id namespacing and command construction against
 captured output strings, exactly as test_xctest_adapter.py tests xctest
-parsing against captured xcodebuild output. `_run_suite` is mocked; its
-side-effect writes the JUnit XML a real Gradle run would leave behind.
+parsing against captured xcodebuild output. `_run_suite` is mocked, and its
+side-effect writes the JUnit XML a real Gradle run would leave behind. The tests
+for a dependency the build cannot resolve (#322) also drive the CLI end to end
+through `fake_gradle.py`.
 """
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 from unittest.mock import patch
 
+from conftest import run_cli, write_plan
 from tddcli import config as config_mod
 from tddcli.adapters.base import FAILED, NOT_COLLECTED, NOT_FOUND, PASSED
 from tddcli.adapters.gradle_adapter import _METHOD_RE, GradleAdapter
@@ -567,3 +571,66 @@ def test_a_dependency_resolution_failure_is_dependency_unresolved_with_its_coord
         ),
         "not in repository": ("dependency_unresolved", ["com.example:runtime-lib:2.0.0"]),
     }
+
+
+NEW_TEST_PLAN = """---
+cycles:
+  - n: 1
+    project: android
+    title: "a test that uses a new library"
+    test: "com.example.NewTest/usesLib"
+---
+# Plan
+"""
+
+PIN_NEW_TEST_PLAN = """---
+cycles:
+  - n: 1
+    project: android
+    pin_cycle: true
+    title: "a test that uses a new library"
+    test: "com.example.NewTest/usesLib"
+---
+# Plan
+"""
+
+COORDINATE = "com.example:some-lib:1.2.3"
+
+
+def write_new_test(repo: Path, status: str) -> None:
+    """The target, `com.example.NewTest/usesLib`, as source the adapter's grep collects."""
+    (repo / "android" / "src" / "test" / "kotlin" / "com" / "example" / "NewTest.kt").write_text(
+        "package com.example\n\nclass NewTest {\n    @Test fun usesLib() {}\n}\n"
+        f"// case: com.example.NewTest/usesLib = {status}\n"
+    )
+
+
+def leave_unresolved(repo: Path) -> None:
+    """Declare COORDINATE as a dependency the fake build cannot resolve."""
+    build = repo / "android" / "build.gradle.kts"
+    build.write_text(build.read_text() + f"unresolved: {COORDINATE}\n")
+
+
+def test_an_unresolved_dependency_at_red_or_pin_asks_to_resolve_it_not_for_a_stub(
+    repo_gradle, tmp_path
+):
+    cases = {"red": (NEW_TEST_PLAN, "fail"), "pin": (PIN_NEW_TEST_PLAN, "pass")}
+    replies = {}
+    for name, (body, status) in cases.items():
+        repo = tmp_path / name
+        shutil.copytree(repo_gradle, repo, symlinks=True)
+        plan = write_plan(repo, body)
+        assert run_cli(repo, "plan", "register", plan)["ok"]
+        assert run_cli(repo, "run", "start", "--plan", plan)["ok"]
+        write_new_test(repo, status)
+        leave_unresolved(repo)
+        reply = run_cli(repo, "advance")
+        replies[name] = (
+            reply["next_action"]["verb"],
+            reply["result"].get("dependency_unresolved"),
+            reply["result"].get("unresolved_dependencies"),
+            "`tdd advance --retry`" in reply["next_action"]["detail"],
+        )
+    target = "android::com.example.NewTest/usesLib"
+    expected = ("resolve_blocker", [target], [COORDINATE], True)
+    assert replies == {"red": expected, "pin": expected}
