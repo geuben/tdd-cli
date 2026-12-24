@@ -191,7 +191,12 @@ runs at plan completion: CI is the guard.
 ## Cycles
 
 All tests live in a new file, `tests/test_sweep_suite.py`, at file scope (no class). Its imports
-already exist, so no cycle declares a stub:
+already exist, so no cycle declares a stub. Its full import block is below. **Add each import,
+plan constant and helper in the first cycle whose test uses it, not before.** `uv run ruff check`
+is a close-sweep gate here, and an unused import fails it (`F401`). Cycle 1 needs `git`,
+`run_cli`, `write_plan`, `gitutil`, `Ledger`, `STANDARD_PLAN`, `_commit_toml`, `_swept` and
+`_close_after_a_refactor_edit`. Cycle 2 adds `config_mod`, `Engine`, `REFACTOR_PLAN` and
+`_swept_at_start`. Cycle 3 adds `shutil` and `PIN_PLAN`.
 
     """`sweep_suite = false`: a project keeps its close-sweep gates and skips its suite (#333)."""
 
@@ -237,7 +242,7 @@ Plans (no `commit_*` keys; the run then uses its default messages):
     ---
     """
 
-Helpers (write them in cycle 1, with the first test that uses each):
+Helpers:
 
     def _commit_toml(repo, text):
         (repo / "tdd.toml").write_text(text)
