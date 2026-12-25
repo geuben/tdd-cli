@@ -96,6 +96,7 @@ class Project:
     lint: list[str] = field(default_factory=list)
     typecheck: list[str] = field(default_factory=list)
     in_close_sweep: bool = True
+    sweep_suite: bool = True
     #: The project's own suite command. Without this the tool runs its adapter's
     #: default invocation, which can differ from what the project actually runs —
     #: parallelism, plugins, markers — so the suite under TDD is not the suite the
@@ -403,6 +404,7 @@ def load(worktree: Path) -> Config:
             lint=body.get("lint", []),
             typecheck=body.get("typecheck", []),
             in_close_sweep=body.get("in_close_sweep", True),
+            sweep_suite=body.get("sweep_suite", True),
             test_command=body.get("test_command"),
             collect_command=body.get("collect_command"),
             env=env,

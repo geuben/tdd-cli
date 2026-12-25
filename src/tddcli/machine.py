@@ -408,6 +408,7 @@ class Engine:
 
         if skip_own:
             names = [n for n in names if n not in cycle_projects]
+        names = [n for n in names if self.config.project(n).sweep_suite]
         for name in names:
             adapter = adapters_by_name[name]
             started = time.monotonic()
