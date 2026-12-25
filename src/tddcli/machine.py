@@ -354,8 +354,10 @@ class Engine:
         `skip_own` drops the cycle's own suites when the tree is unchanged since GREEN:
         they just passed on an identical tree. Downstream projects still run, having
         not run at all yet. Never set for a refactor cycle, where the existing suite
-        is the only guard there is. Only suites are skipped: lint/typecheck gates
-        still run for every sweep project, the cycle's own included.
+        is the only guard there is. A cycle project with `sweep_suite = false` drops
+        its suite too once the cycle ran GREEN, whatever the tree hash (#333); a
+        refactor or pin cycle has no GREEN and runs it. Only suites are skipped:
+        lint/typecheck gates still run for every sweep project, the cycle's own included.
         """
         cycle_projects = json.loads(cycle_row["projects"])
         names = self.config.close_sweep_projects(cycle_projects, touched)
@@ -406,12 +408,13 @@ class Engine:
                     failures=failures, gates=gates, unbaselined=unbaselined, unobserved=unobserved
                 )
 
-        if skip_own:
-            names = [n for n in names if n not in cycle_projects]
-        if self.ledger.invocations(cycle_row["id"], AWAITING_IMPL):
-            names = [
-                n for n in names if n not in cycle_projects or self.config.project(n).sweep_suite
-            ]
+        ran_green = bool(self.ledger.invocations(cycle_row["id"], AWAITING_IMPL))
+        names = [
+            n
+            for n in names
+            if n not in cycle_projects
+            or not (skip_own or (ran_green and not self.config.project(n).sweep_suite))
+        ]
         for name in names:
             adapter = adapters_by_name[name]
             started = time.monotonic()
