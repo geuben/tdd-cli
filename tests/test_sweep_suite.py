@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from conftest import git, run_cli, write_plan
+from tddcli import config as config_mod
 from tddcli import gitutil
 from tddcli.ledger import Ledger
+from tddcli.machine import Engine
 
 STANDARD_PLAN = """---
 cycles:
@@ -13,6 +15,16 @@ cycles:
     title: "probe"
     test: "tests/test_probe.py::test_probe"
     stub_expected: ["app/probe.py"]
+---
+"""
+
+REFACTOR_PLAN = """---
+cycles:
+  - n: 1
+    project: backend
+    refactor_cycle: true
+    title: "tidy"
+    files: ["app/__init__.py"]
 ---
 """
 
@@ -50,6 +62,22 @@ def _close_after_a_refactor_edit(repo):
     return run_cli(repo, "advance"), start["run"]["id"]
 
 
+def _swept_at_start(repo, body):
+    """Start a run of `body` and sweep its first cycle at once: no GREEN has run."""
+    plan = write_plan(repo, body)
+    assert run_cli(repo, "plan", "register", plan)["ok"]
+    out = run_cli(repo, "run", "start", "--plan", plan)
+    assert out["ok"], out
+    ledger = Ledger(gitutil.repo_identity(repo))
+    run_row = ledger.run(out["run"]["id"])
+    cycle_row = ledger.one(
+        "SELECT * FROM cycle WHERE run_id = ? ORDER BY id ASC LIMIT 1", (out["run"]["id"],)
+    )
+    assert run_row is not None and cycle_row is not None
+    Engine(ledger, config_mod.load(repo), repo, run_row).sweep(cycle_row, set())
+    return _swept(repo, out["run"]["id"])
+
+
 def test_a_green_cycle_skips_its_own_suite_and_keeps_its_gates(repo):
     toml = (repo / "tdd.toml").read_text().replace("lint       = []", 'lint       = ["true"]')
     _commit_toml(repo, toml + "sweep_suite = false\n")
@@ -66,3 +94,8 @@ def test_a_green_cycle_skips_its_own_suite_and_keeps_its_gates(repo):
         [],
         ["lint", "typecheck"],
     )
+
+
+def test_a_refactor_cycle_runs_its_own_suite(repo):
+    _commit_toml(repo, (repo / "tdd.toml").read_text() + "sweep_suite = false\n")
+    assert _swept_at_start(repo, REFACTOR_PLAN) == ["backend"]
