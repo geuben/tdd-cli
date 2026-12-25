@@ -129,3 +129,17 @@ def test_a_downstream_consumer_runs_its_suite(repo_three):
     _commit_toml(repo_three, toml)
     out, run_id = _close_after_a_refactor_edit(repo_three)
     assert (out["next_action"]["verb"], _swept(repo_three, run_id)) == ("complete", ["svc"])
+
+
+def test_sweep_suite_must_be_a_boolean(repo):
+    base = (repo / "tdd.toml").read_text()
+    messages = []
+    for value in ("true", "false", '"false"', "0", "1"):
+        (repo / "tdd.toml").write_text(base + f"sweep_suite = {value}\n")
+        try:
+            config_mod.load(repo)
+        except Exception as exc:
+            messages.append(str(exc))
+        else:
+            messages.append(None)
+    assert messages == [None, None] + ["project 'backend': sweep_suite must be a boolean"] * 3
