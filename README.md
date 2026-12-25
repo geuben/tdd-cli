@@ -820,6 +820,32 @@ adapter = "gradle"
 flaky_reruns = 0    # a JVM start per rerun is too slow here; report failures at once
 ```
 
+### Skipping a slow suite at the close sweep
+
+A project whose suite takes minutes can keep its static gates in the close sweep and skip its
+suite there:
+
+```toml
+[project.app]
+root        = "app"
+adapter     = "pytest"
+lint        = ["ruff check ."]
+sweep_suite = false    # the suite already ran at GREEN; CI runs it again
+```
+
+The project's lint and typecheck still run in every close sweep, so a REFACTOR that breaks them
+fails that cycle. Its suite still runs at GREEN, which runs the whole suite. The sweep skips the
+suite only for the cycle's own projects, and only when the cycle ran GREEN. It still runs it in a
+refactor cycle, in a pin cycle, in a standard cycle whose target passed at RED (none of them has
+a GREEN run), and when the sweep reaches the project downstream of an artifact the cycle touched.
+
+`in_close_sweep = false` is different: it drops the project from the sweep entirely, gates
+included, and it wins when both are set.
+
+The trade-off: a regression that a REFACTOR edit introduces is not caught at that cycle's close.
+The next cycle's GREEN whole-suite run reports it, against that cycle. After the last cycle only
+CI catches it.
+
 ## Running a long baseline
 
 `run start` probes the reachable project set (R9.5c) before a run exists, and on a real project

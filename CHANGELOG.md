@@ -13,6 +13,12 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   worktree root before the health check, the claim and the baseline. A non-zero exit refuses
   with `reason: "pre_start_failed"`, `exit_code`, `stdout` and `stderr`, and writes nothing. A
   malformed `[run]` table is refused when `tdd.toml` is loaded.
+- **`sweep_suite = false`: keep a project's close-sweep gates, skip its suite** (#333). The
+  project stays in the close sweep and its lint and typecheck still run. Its suite is skipped
+  there when the cycle ran GREEN, which already ran it. A refactor cycle, a pin cycle, a cycle
+  with no GREEN run, and a sweep that reaches the project downstream of an artifact still run
+  it. A value that is not a boolean is refused when `tdd.toml` is loaded.
+  `in_close_sweep = false` is unchanged.
 
 ## [0.20.0] - 2026-12-04
 
