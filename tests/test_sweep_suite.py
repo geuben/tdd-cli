@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import shutil
+
 from conftest import git, run_cli, write_plan
 from tddcli import config as config_mod
 from tddcli import gitutil
@@ -25,6 +27,16 @@ cycles:
     refactor_cycle: true
     title: "tidy"
     files: ["app/__init__.py"]
+---
+"""
+
+PIN_PLAN = """---
+cycles:
+  - n: 1
+    project: backend
+    pin_cycle: true
+    title: "pin smoke"
+    test: "tests/test_smoke.py::test_smoke"
 ---
 """
 
@@ -99,3 +111,12 @@ def test_a_green_cycle_skips_its_own_suite_and_keeps_its_gates(repo):
 def test_a_refactor_cycle_runs_its_own_suite(repo):
     _commit_toml(repo, (repo / "tdd.toml").read_text() + "sweep_suite = false\n")
     assert _swept_at_start(repo, REFACTOR_PLAN) == ["backend"]
+
+
+def test_a_cycle_with_no_green_run_runs_its_own_suite(repo, tmp_path):
+    _commit_toml(repo, (repo / "tdd.toml").read_text() + "sweep_suite = false\n")
+    swept = {}
+    for name, body in (("pin", PIN_PLAN), ("standard", STANDARD_PLAN)):
+        copy = shutil.copytree(repo, tmp_path / name, symlinks=True)
+        swept[name] = _swept_at_start(copy, body)
+    assert swept == {"pin": ["backend"], "standard": ["backend"]}
