@@ -143,3 +143,7 @@ def test_sweep_suite_must_be_a_boolean(repo):
         else:
             messages.append(None)
     assert messages == [None, None] + ["project 'backend': sweep_suite must be a boolean"] * 3
+
+
+def test_a_project_built_without_sweep_suite_sweeps_its_suite():
+    assert config_mod.Project(name="app", root="app", adapter="pytest").sweep_suite is True
