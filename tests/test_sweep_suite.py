@@ -120,3 +120,12 @@ def test_a_cycle_with_no_green_run_runs_its_own_suite(repo, tmp_path):
         copy = shutil.copytree(repo, tmp_path / name, symlinks=True)
         swept[name] = _swept_at_start(copy, body)
     assert swept == {"pin": ["backend"], "standard": ["backend"]}
+
+
+def test_a_downstream_consumer_runs_its_suite(repo_three):
+    toml = (repo_three / "tdd.toml").read_text()
+    for name in ("backend", "svc"):
+        toml = toml.replace(f"[project.{name}]\n", f"[project.{name}]\nsweep_suite = false\n")
+    _commit_toml(repo_three, toml)
+    out, run_id = _close_after_a_refactor_edit(repo_three)
+    assert (out["next_action"]["verb"], _swept(repo_three, run_id)) == ("complete", ["svc"])
