@@ -171,18 +171,18 @@ class _Session:
         kwargs = request.get("kwargs") or {}
         if self.report_only:
             # The report socket: reads, and not even `ping` besides.
-            return self.service.report(method, args, kwargs)
+            return self._operator(self.service.report, method, args, kwargs)
         if self.bind_only:
             if method not in BIND_METHODS:
                 return _refusal(
                     "method_not_allowed", f"{method} is not answered on the bind socket"
                 )
-            return self.service.admin(method, args, kwargs)
+            return self._operator(self.service.admin, method, args, kwargs)
         if method == "ping":
             return _ok({"source": self.source, "executor": self.service.executors.get(self.source)})
         if self.source is None:
             # The admin socket: the operator's verbs, never a ledger method.
-            return self.service.admin(method, args, kwargs)
+            return self._operator(self.service.admin, method, args, kwargs)
         if method == "lease":
             return _ok({"workers": self.service.take_lease(self, self.conn)})
         if method == "lease_snapshot":
@@ -217,6 +217,15 @@ class _Session:
             args = []
         try:
             return _ok(fn(*args, **kwargs))
+        except Exception as exc:  # the client gets the reason, the service keeps serving
+            return {"ok": False, "error": f"{method}: {exc}"}
+
+    @staticmethod
+    def _operator(verb, method: str | None, args: list, kwargs: dict) -> dict:
+        """An admin, bind or report request, answered as a guest's is when it cannot be
+        carried out: an error to the client, and the connection kept."""
+        try:
+            return verb(method, args, kwargs)
         except Exception as exc:  # the client gets the reason, the service keeps serving
             return {"ok": False, "error": f"{method}: {exc}"}
 
