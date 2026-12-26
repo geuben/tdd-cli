@@ -419,7 +419,8 @@ class _Listener(socketserver.ThreadingUnixStreamServer):
             assert group is not None  # load_config refuses bind_socket without bind_group
             shutil.chown(path, group=group)
         else:
-            path.chmod(ADMIN_MODE if source is None and not report_only else GUEST_MODE)
+            operator = source is None and not (report_only or operate_only)
+            path.chmod(ADMIN_MODE if operator else GUEST_MODE)
         self.thread = threading.Thread(target=self.serve_forever, daemon=True)
         self.thread.start()
 
