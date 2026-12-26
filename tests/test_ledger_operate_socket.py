@@ -6,7 +6,9 @@ from __future__ import annotations
 import grp
 import os
 import shutil
+import socket
 import stat
+import subprocess
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -335,3 +337,29 @@ def test_a_live_advance_claim_refuses_the_abandon(operate_service):
         got = (exc.refusal, "pid 4242" in exc.error)
 
     assert (got, run_outcome(operate_service, run_id)) == (("advance_in_flight", True), None)
+
+
+def test_the_service_judges_an_advance_claim_by_its_age_alone(operate_service):
+    home = operate_service.home
+    a = add_run(home, worktree="/wt-a")
+    b = add_run(home, worktree="/wt-b")
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    here = socket.gethostname()
+    # By pid, dead; by age, live.
+    add_claim(home, "advance_claim", source="vm-1", worktree="/wt-a", hostname=here, pid=gone.pid)
+    # By pid, alive; by age, stale.
+    add_claim(
+        home,
+        "advance_claim",
+        source="vm-1",
+        worktree="/wt-b",
+        hostname=here,
+        pid=os.getpid(),
+        age_min=61,
+    )
+
+    assert [outcome_of(abandon(operate_service, run_id=r)) for r in (a, b)] == [
+        "advance_in_flight",
+        "abandoned",
+    ]
