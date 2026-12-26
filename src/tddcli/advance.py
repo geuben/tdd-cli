@@ -10,7 +10,14 @@ import json
 
 from . import adapters, gitutil, staging
 from . import config as config_mod
-from .adapters.base import FAILED, NOT_COLLECTED, NOT_FOUND, PASSED
+from .adapters.base import (
+    DEPENDENCY_UNRESOLVED,
+    FAILED,
+    NOT_COLLECTED,
+    NOT_FOUND,
+    PASSED,
+    unresolved_dependencies,
+)
 from .envelope import Envelope, NextAction, Verb
 from .machine import (
     AWAITING_IMPL,
@@ -80,6 +87,31 @@ def _adopt_target(engine: Engine, cycle, missing: list[str]) -> tuple[list[str],
 
 def _stub_directive_issued(engine: Engine, cycle) -> bool:
     return engine.ledger.cycle_has_event(cycle["id"], "stub_directive_issued")
+
+
+def _dependency_unresolved(
+    engine: Engine, cycle, outcomes: dict[str, str], verdicts, failure: str
+) -> Envelope | None:
+    """A target whose build could not resolve its dependencies ran nothing (#322): an
+    environment to fix, neither RED nor a missing stub."""
+    targets = [t for t, o in outcomes.items() if o == DEPENDENCY_UNRESOLVED]
+    if not targets:
+        return None
+    coordinates = unresolved_dependencies(verdicts)
+    return _reply(
+        engine,
+        cycle,
+        Verb.RESOLVE_BLOCKER,
+        f"{targets[0]} did not run: its build could not resolve {', '.join(coordinates) or 'its dependencies'}."
+        " Nothing ran, so this is neither RED nor a missing stub. Resolve the dependencies, from a"
+        " context that can reach the repository (for Gradle, run the target's test class once with"
+        " the project's test command: a compile-only task resolves only the compile classpath) or by"
+        " correcting a coordinate the repository does not have, then `tdd advance --retry`. If they"
+        " cannot be resolved from here, record it: `tdd blocker --kind tooling --detail '...'`.",
+        dependency_unresolved=targets,
+        unresolved_dependencies=coordinates,
+        failure=failure,
+    )
 
 
 def _last_outside_emitted(engine: Engine, cycle) -> str | None:
@@ -329,6 +361,10 @@ def _handle_test_phase(engine: Engine, cycle, retried: bool, expect_pass: bool) 
         failure = adopted_failure or failure
         others = [t for t in others if t != adopted]
 
+    reply = _dependency_unresolved(engine, cycle, outcomes, verdicts, failure)
+    if reply is not None:
+        return reply
+
     not_collected = [t for t, o in outcomes.items() if o == NOT_COLLECTED]
     if not_collected:
         if not _stub_directive_issued(engine, cycle):
@@ -437,9 +473,12 @@ def _handle_impl(engine: Engine, cycle, retried: bool) -> Envelope:
     # it is learned from the target alone. Only a passing target earns the whole-suite
     # run (R9.1b) that decides GREEN, and that run is the attempt's last row, which the
     # close sweep's skip reads.
-    first, _, _, first_failure = engine.run_projects(
+    first, _, first_verdicts, first_failure = engine.run_projects(
         projects, targets, cycle, AWAITING_IMPL, retried, target_only=True
     )
+    reply = _dependency_unresolved(engine, cycle, first, first_verdicts, first_failure)
+    if reply is not None:
+        return reply
     if not all(o == PASSED for o in first.values()):
         return _reply(
             engine,

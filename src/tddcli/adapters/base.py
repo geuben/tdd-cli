@@ -13,6 +13,7 @@ from ..envelope import heartbeat
 
 NOT_FOUND = "not_found"
 NOT_COLLECTED = "not_collected"
+DEPENDENCY_UNRESOLVED = "dependency_unresolved"
 PASSED = "passed"
 FAILED = "failed"
 
@@ -40,6 +41,12 @@ class Verdict:
     duration_ms: int = 0
     error: str | None = None
     failure_details: dict[str, FailureDetail] = field(default_factory=dict)
+    unresolved_dependencies: list[str] = field(default_factory=list)
+
+
+def unresolved_dependencies(verdicts: list[Verdict]) -> list[str]:
+    """Every coordinate the verdicts' builds could not resolve, each once, in the order seen."""
+    return list(dict.fromkeys(c for v in verdicts for c in v.unresolved_dependencies))
 
 
 @dataclass

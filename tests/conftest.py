@@ -381,6 +381,38 @@ def repo_xctest(tmp_path, ledger_home, _repo_templates):
     return root
 
 
+FAKE_GRADLE = Path(__file__).parent / "fake_gradle.py"
+
+
+def _build_repo_gradle(root: Path) -> None:
+    tests = root / "android" / "src" / "test" / "kotlin" / "com" / "example"
+    tests.mkdir(parents=True)
+    fake = f"{shlex.quote(sys.executable)} {shlex.quote(str(FAKE_GRADLE))}"
+    (root / "tdd.toml").write_text(
+        "[project.android]\n"
+        'root         = "android"\n'
+        'adapter      = "gradle"\n'
+        'test_paths   = ["src/test/"]\n'
+        f"test_command = {json.dumps(fake + ' testDebugUnitTest')}\n"
+        "lint         = []\n"
+        "typecheck    = []\n"
+    )
+    (root / "android" / "build.gradle.kts").write_text('plugins { kotlin("jvm") }\n')
+    (tests / "SmokeTest.kt").write_text(
+        "package com.example\n\nclass SmokeTest {\n    @Test fun smoke() {}\n}\n"
+        "// case: com.example.SmokeTest/smoke = pass\n"
+    )
+    (root / ".gitignore").write_text("build/\n")
+
+
+@pytest.fixture
+def repo_gradle(tmp_path, ledger_home, _repo_templates):
+    """A git repo with one gradle project, `android`, driven by `fake_gradle.py`."""
+    root = tmp_path / "workspace"
+    shutil.copytree(_repo_templates("repo_gradle", _build_repo_gradle), root, symlinks=True)
+    return root
+
+
 def _build_repo_multi(repo: Path) -> None:
     (repo / "frontend").mkdir()
     (repo / "frontend" / "package.json").write_text('{"name": "frontend", "version": "1.0.0"}\n')
