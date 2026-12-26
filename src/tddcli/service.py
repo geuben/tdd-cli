@@ -343,6 +343,11 @@ def _well_formed_repo(repo) -> bool:
     )
 
 
+def _given(text) -> bool:
+    """Whether a request field is text with something in it besides whitespace."""
+    return isinstance(text, str) and bool(text.strip())
+
+
 def _since(raw) -> datetime | None:
     """A `metrics` request's `since`, as a time; ValueError unless it carries an offset.
 
@@ -661,6 +666,11 @@ class Service:
         is an operator acting on the host, not an agent in another worktree, and the
         operate socket's mode is the access control.
         """
+        reason, account = fields.get("reason"), fields.get("account")
+        if not _given(reason):
+            return _refusal("reason_required", "abandon needs a reason: say why the run ends")
+        if not _given(account):
+            return _refusal("account_required", "abandon needs the account that asks for it")
         repo, source, run_id = fields["repo"], fields["source"], fields["run_id"]
         ledger = ledger_mod.Ledger(Path(repo), path=self.host_files(repo)[repo], source=source)
         try:
@@ -668,8 +678,8 @@ class Service:
             # source's binding is not applied: the bound model did not end the run.
             ledger.abandon_run(
                 run_id,
-                reason=fields["reason"],
-                account=fields["account"],
+                reason=reason,
+                account=account,
                 executor_model="unknown",
                 executor_source="operate_socket",
                 at=ledger_mod.now(),
