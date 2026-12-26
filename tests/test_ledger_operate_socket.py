@@ -3,6 +3,7 @@ operator's dashboard that must not be handed the admin socket."""
 
 from __future__ import annotations
 
+import grp
 import os
 import shutil
 import stat
@@ -113,3 +114,24 @@ def test_the_operate_socket_reads_ledgers_it_cannot_write(operate_service):
 
 def test_the_operate_socket_is_mode_660(operate_service):
     assert stat.S_IMODE(operate_service.operate.stat().st_mode) == 0o660
+
+
+def test_an_operate_socket_on_another_sockets_path_is_refused(tmp_path):
+    def refused(tmp_path, body) -> bool:
+        cfg = tmp_path / "ledger.toml"
+        cfg.write_text('[service]\nadmin_socket = "/tmp/tdd-337-admin.sock"\n' + body)
+        try:
+            service.load_config(cfg)
+        except service.ServiceConfigError as exc:
+            return "operate_socket" in str(exc)
+        return False
+
+    g = grp.getgrgid(os.getegid()).gr_name
+    cases = [
+        'operate_socket = "/tmp/tdd-337-admin.sock"\n',
+        'report_socket = "/tmp/tdd-337-r.sock"\noperate_socket = "/tmp/tdd-337-r.sock"\n',
+        f'bind_socket = "/tmp/tdd-337-b.sock"\nbind_group = "{g}"\n'
+        'operate_socket = "/tmp/tdd-337-b.sock"\n',
+    ]
+
+    assert [refused(tmp_path, body) for body in cases] == [True, True, True]
