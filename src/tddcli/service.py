@@ -161,12 +161,14 @@ class _Session:
         conn: socket.socket,
         bind_only: bool = False,
         report_only: bool = False,
+        operate_only: bool = False,
     ):
         self.service = service
         self.source = source
         self.bind_only = bind_only
         self.conn = conn
         self.report_only = report_only
+        self.operate_only = operate_only
         self.ledger: ledger_mod.Ledger | None = None
 
     def answer(self, request: dict) -> dict:
@@ -176,6 +178,9 @@ class _Session:
         if self.report_only:
             # The report socket: reads, and not even `ping` besides.
             return self._operator(self.service.report, method, args, kwargs)
+        if self.operate_only:
+            # The operate socket: the report reads, and not even `ping` besides.
+            return self._operator(self.service.operate, method, args, kwargs)
         if self.bind_only:
             if method not in BIND_METHODS:
                 return _refusal(
@@ -374,6 +379,7 @@ class _Handler(socketserver.StreamRequestHandler):
             self.request,
             bind_only=listener.bind_only,
             report_only=listener.report_only,
+            operate_only=listener.operate_only,
         )
         try:
             while (request := wire.receive(self.rfile)) is not None:
@@ -395,12 +401,14 @@ class _Listener(socketserver.ThreadingUnixStreamServer):
         bind_only: bool = False,
         group: str | None = None,
         report_only: bool = False,
+        operate_only: bool = False,
     ):
         self.path = path
         self.service = service
         self.source = source
         self.bind_only = bind_only
         self.report_only = report_only
+        self.operate_only = operate_only
         # A socket file left by a service that died is not a listener: replace it.
         with contextlib.suppress(FileNotFoundError):
             path.unlink()
@@ -447,7 +455,9 @@ class Service:
                 self.config.bind_socket, self, None, bind_only=True, group=self.config.bind_group
             )
         if self.config.operate_socket is not None:
-            self.operate_listener = _Listener(self.config.operate_socket, self, None)
+            self.operate_listener = _Listener(
+                self.config.operate_socket, self, None, operate_only=True
+            )
         for name, entry in sorted(self._saved().items()):
             self.add_source(name, Path(entry["socket"]), entry.get("executor"))
 
@@ -625,6 +635,12 @@ class Service:
         if method == "fleet":
             return _ok(self.fleet())
         return self.log(*args, readonly=True)
+
+    def operate(self, method: str | None, args: list, kwargs: dict) -> dict:
+        """A dashboard's request, from the operate socket: the report reads."""
+        if method in REPORT_METHODS:
+            return self.report(method, args, kwargs)
+        return _refusal("method_not_allowed", f"{method} is not answered on the operate socket")
 
     def admin(self, method: str | None, args: list, kwargs: dict) -> dict:
         """An operator's request, from the admin socket."""
