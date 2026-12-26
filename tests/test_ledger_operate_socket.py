@@ -3,6 +3,7 @@ operator's dashboard that must not be handed the admin socket."""
 
 from __future__ import annotations
 
+import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -93,3 +94,17 @@ def test_the_operate_socket_refuses_every_other_method(operate_service, tmp_path
     answers = {m: answer(operate_service.operate, m, *a) for m, a in other}
 
     assert answers == {m: "method_not_allowed" for m, _ in other}
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes a mode-0444 file")
+def test_the_operate_socket_reads_ledgers_it_cannot_write(operate_service):
+    host_ledger(operate_service.home, TWO_RUNS)
+    (operate_service.home / "somerepo.sqlite3").chmod(0o444)
+
+    reads = (("metrics", ()), ("fleet", ()), ("log", ("somerepo", 1)))
+
+    assert [isinstance(answer(operate_service.operate, m, *a), dict) for m, a in reads] == [
+        True,
+        True,
+        True,
+    ]
