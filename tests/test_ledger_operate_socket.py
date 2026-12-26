@@ -405,3 +405,47 @@ def test_the_guests_next_run_start_is_accepted_after_an_abandon(repo, split_gues
     again = run_cli(repo, "run", "start", "--plan", "tasks/plan.md")
 
     assert (outcome_of(result), again.get("ok")) == ("abandoned", True)
+
+
+def test_a_claim_time_with_no_offset_is_read_as_utc():
+    old = datetime.now(timezone.utc) - timedelta(minutes=61)
+    young = datetime.now(timezone.utc) - timedelta(minutes=5)
+
+    assert [ledger_mod.claim_is_old(t.replace(tzinfo=None).isoformat()) for t in (old, young)] == [
+        True,
+        False,
+    ]
+
+
+def test_stop_removes_the_operate_socket(operate_service):
+    operate_service.service.stop()
+
+    assert (operate_service.operate.exists(), answer(operate_service.operate, "fleet")) == (
+        False,
+        "unreachable",
+    )
+
+
+def test_abandon_closes_every_ledger_it_opens(operate_service, monkeypatch):
+    run_id = add_run(operate_service.home)
+    opened, closed = [], []
+    init, close = ledger_mod.Ledger.__init__, ledger_mod.Ledger.close
+
+    def counted_init(self, *args, **kwargs):
+        opened.append(self)
+        init(self, *args, **kwargs)
+
+    def counted_close(self):
+        closed.append(self)
+        close(self)
+
+    monkeypatch.setattr(ledger_mod.Ledger, "__init__", counted_init)
+    monkeypatch.setattr(ledger_mod.Ledger, "close", counted_close)
+
+    outcome = outcome_of(abandon(operate_service, run_id=run_id))
+
+    assert (outcome, len(opened), set(map(id, closed)) >= set(map(id, opened))) == (
+        "abandoned",
+        1,
+        True,
+    )
