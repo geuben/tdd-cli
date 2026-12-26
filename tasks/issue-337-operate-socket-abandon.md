@@ -185,8 +185,7 @@ answered "1A" ([comment](https://github.com/geuben/tdd-cli/issues/337#issuecomme
    `{"method": "abandon", "kwargs": {"repo": <slug>, "source": <name>, "run_id": <int>,
    "reason": <text>, "account": <text>}}`. `Service.abandon` reads the five fields from `kwargs`
    by name. Positional `args` are ignored, so a request that sends the fields positionally lacks
-   them and is refused for the first check it fails (`reason_required`). Unknown keys are
-   ignored. *Evidence:* `Service.host_files`, `fleet.entries` rows, `Service.log(repo, run_id)`;
+   them and is refused for the first check it fails (`reason_required`). *Evidence:* `Service.host_files`, `fleet.entries` rows, `Service.log(repo, run_id)`;
    settled in the earlier comment. *Tests:* cycles 7 and 8.
 
 6. **Refusals.** Each is `_refusal(code, error)`, as every service refusal is, so a client sees
@@ -246,8 +245,7 @@ answered "1A" ([comment](https://github.com/geuben/tdd-cli/issues/337#issuecomme
 10. **What the abandonment records: `executor_model: "unknown"`,
     `executor_source: "operate_socket"`, `account` as given.** The service knows no model
     identity and knows the channel; `account` says who asked. A source's binding is not applied:
-    the bound model did not end the run. `reason` and `account` are recorded as given, not
-    stripped. `at` is `ledger_mod.now()`. *Decided by a person:* option 1A,
+    the bound model did not end the run. `reason` and `account` are recorded as given. `at` is `ledger_mod.now()`. *Decided by a person:* option 1A,
     [comment](https://github.com/geuben/tdd-cli/issues/337#issuecomment-8080154935). *Test:*
     cycle 6.
 
@@ -425,7 +423,9 @@ Helpers, each written in the first cycle that uses it:
 ### Phase 2: abandon
 
 **Cycle 6: `test_abandon_ends_the_run_and_records_who_asked`.**
-- Setup: `run_id = add_run(operate_service.home)`.
+- Setup: `run_id = add_run(operate_service.home)`, and
+  `operate_service.service.bind("vm-1", "model-x")`, so the test shows that a source's binding
+  is not what the abandonment records (decision 10).
 - Act: `result = abandon(operate_service, run_id=run_id)`; then, through `host(operate_service)`,
   `row = reader.abandonment(run_id)` and `run = reader.run(run_id)`.
   `recorded = None if row is None else (row["reason"], row["account"], row["executor_model"], row["executor_source"])`,
@@ -641,7 +641,10 @@ raise the PR — see Done-criteria below.
 - cycle 9: `run_ended`.
 - cycle 10: `advance_in_flight`, judged by `ledger.active_advance_claim`, with the pid in the error.
 - cycle 11: `ledger.claim_is_old`, extracted from `claim_is_stale`, and the age-only judgement
-  in `Service.abandon`.
+  in `Service.abandon`. `claim_is_stale` keeps its behaviour: `tests/test_run_claim.py`'s
+  `test_an_old_cross_host_claim_is_stale` guards its age branch. Guests are untouched:
+  `test_claim_staleness_is_judged_in_the_guest` patches `Ledger._claim_is_stale`, which the
+  service's new judgement does not call.
 - cycles 12 and 13: nothing (pins).
 - cycle 14: docs and comments only.
 
