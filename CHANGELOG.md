@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-26
+
 ### Added
 
 - **`[run] pre_start`: a check `tdd run start` runs before anything else starts** (#320). A
@@ -42,9 +44,6 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   `{"ok": false, "error": "<method>: <why>"}` and keep the connection open, as a guest's
   socket already did. `wire` raises that answer as `LedgerError`, a `RuntimeError`, and
   `tdd` reports it with `reason: "ledger_error"`, on the host and in a guest.
-
-### Fixed
-
 - **gradle: a dependency the build cannot resolve is `dependency_unresolved`, not
   `not_collected`** (#322). When Gradle stopped at `Could not resolve all files for
   configuration …` (no network, or a Gradle home without the artifact), the adapter
