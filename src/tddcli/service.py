@@ -691,6 +691,14 @@ class Service:
             # A blocked run has ended, but waits for someone: it can be abandoned.
             if run["ended_at"] is not None and run["outcome"] != "blocked":
                 return _refusal("run_ended", f"run {run_id} already ended {run['outcome']}")
+            # A stale claim is released by `abandon_run`, not obeyed; a live one means an
+            # advance is mid-flight.
+            claim = ledger.active_advance_claim(run["worktree_path"])
+            if claim is not None and not claim["stale"]:
+                return _refusal(
+                    "advance_in_flight",
+                    f"an advance is in flight (pid {claim['pid']}); stop it first",
+                )
             # The service knows the channel, not the model; `account` says who asked. A
             # source's binding is not applied: the bound model did not end the run.
             ledger.abandon_run(
