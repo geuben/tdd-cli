@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import run_cli
+from conftest import bad_then_good, run_cli
 from tddcli import service, wire
 
 
@@ -102,6 +102,16 @@ def test_the_bind_socket_unbinds_a_source(bind_service):
     answer(bind_service.bind_socket, "unbind", "vm-1")
 
     assert wire.call(vm1, "ping")["executor"] is None
+
+
+def test_a_request_the_bind_socket_cannot_answer_is_an_error_not_a_hang_up(bind_service, capsys):
+    bind_service.service.add_source("vm-1", bind_service.dir / "vm-1.sock")
+    bad = [("bind", "vm-1"), ("bind",), ("unbind",), ("unbind", "vm-1", "m")]
+
+    outcomes = [bad_then_good(bind_service.bind_socket, r, ("unbind", "vm-1")) for r in bad]
+
+    assert outcomes == [("LedgerError", "answered")] * len(bad)
+    assert "Traceback" not in capsys.readouterr().err
 
 
 def test_the_bind_socket_keeps_the_admin_refusals(bind_service):

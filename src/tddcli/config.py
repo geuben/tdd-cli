@@ -96,6 +96,7 @@ class Project:
     lint: list[str] = field(default_factory=list)
     typecheck: list[str] = field(default_factory=list)
     in_close_sweep: bool = True
+    sweep_suite: bool = True
     #: The project's own suite command. Without this the tool runs its adapter's
     #: default invocation, which can differ from what the project actually runs —
     #: parallelism, plugins, markers — so the suite under TDD is not the suite the
@@ -395,6 +396,9 @@ def load(worktree: Path) -> Config:
         flaky_reruns = body.get("flaky_reruns", 1)
         if isinstance(flaky_reruns, bool) or not isinstance(flaky_reruns, int) or flaky_reruns < 0:
             raise ConfigError(f"project {name!r}: flaky_reruns must be a non-negative integer")
+        sweep_suite = body.get("sweep_suite", True)
+        if not isinstance(sweep_suite, bool):
+            raise ConfigError(f"project {name!r}: sweep_suite must be a boolean")
         projects[name] = Project(
             name=name,
             root=body["root"].rstrip("/"),
@@ -403,6 +407,7 @@ def load(worktree: Path) -> Config:
             lint=body.get("lint", []),
             typecheck=body.get("typecheck", []),
             in_close_sweep=body.get("in_close_sweep", True),
+            sweep_suite=sweep_suite,
             test_command=body.get("test_command"),
             collect_command=body.get("collect_command"),
             env=env,

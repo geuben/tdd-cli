@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import run_cli
+from conftest import bad_then_good, run_cli
 from tddcli import ledger as ledger_mod
 from tddcli import service, wire
 
@@ -168,6 +168,17 @@ def test_the_report_socket_refuses_every_other_method(report_service, tmp_path):
     answers = {m: answer(report_service.report, m, *a) for m, a in other}
 
     assert answers == {m: "method_not_allowed" for m, _ in other}
+
+
+def test_a_request_the_report_socket_cannot_answer_is_an_error_not_a_hang_up(
+    report_service, capsys
+):
+    bad = [("log",), ("log", "somerepo"), ("metrics", "a", "b", "c")]
+
+    outcomes = [bad_then_good(report_service.report, r, ("fleet",)) for r in bad]
+
+    assert outcomes == [("LedgerError", "answered")] * len(bad)
+    assert "Traceback" not in capsys.readouterr().err
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes a mode-0444 file")

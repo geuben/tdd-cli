@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import run_cli
+from conftest import bad_then_good, run_cli
 from tddcli import service, wire
 
 
@@ -142,6 +142,37 @@ def test_socket_modes(ledger_service):
         "vm-1": stat.S_IMODE(guest.stat().st_mode),
     }
     assert modes == {"admin": 0o600, "vm-1": 0o660}
+
+
+def test_a_request_the_admin_socket_cannot_answer_is_an_error_not_a_hang_up(ledger_service, capsys):
+    bad = [
+        ("log",),
+        ("bind", "vm-1"),
+        ("unbind",),
+        ("remove_source",),
+        ("add_source", "vm-1"),
+        ("import",),
+        ("metrics", "a", "b", "c"),
+    ]
+
+    outcomes = {
+        r[0]: bad_then_good(ledger_service.dir / "admin.sock", r, ("sources",)) for r in bad
+    }
+
+    assert outcomes == {r[0]: ("LedgerError", "answered") for r in bad}
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_ledger_import_of_a_file_that_is_not_a_ledger_is_a_ledger_error(
+    repo, ledger_service, tmp_path
+):
+    bad = tmp_path / "not-a-ledger.sqlite3"
+    bad.write_text("not a database")
+
+    out = run_cli(repo, "ledger", "import", str(bad), "--source", "legacy")
+
+    assert (out["ok"], out["result"].get("reason")) == (False, "ledger_error")
+    assert out["error"].startswith("import: ")
 
 
 def test_ledger_serve_runs_until_terminated(tmp_path):

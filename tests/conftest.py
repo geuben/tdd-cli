@@ -193,6 +193,25 @@ def guest_config(split_runner, socket_path: Path, extra: str = "") -> None:
     )
 
 
+def bad_then_good(socket_path: Path, bad: tuple, good: tuple) -> tuple[str, str]:
+    """How one connection answers a request the service cannot answer, then a good one:
+    `answered`, or the name of what the request raised."""
+    from tddcli import wire
+
+    conn = wire.Connection(socket_path)
+    outcomes = []
+    try:
+        for method, *args in (bad, good):
+            try:
+                conn.request(method, *args)
+                outcomes.append("answered")
+            except RuntimeError as exc:
+                outcomes.append(type(exc).__name__)
+    finally:
+        conn.close()
+    return outcomes[0], outcomes[1]
+
+
 @pytest.fixture
 def split_guest(tmp_path, monkeypatch, split_runner, ledger_service):
     """This process is a runner inside a guest, keeping its ledger on the host's service.

@@ -260,7 +260,7 @@ AWAITING_TEST ──advance──▶ AWAITING_IMPL ──advance──▶ AWAITI
 |---|---|---|
 | `AWAITING_TEST` | write exactly one failing test | target **fails**; only the target runs (R9.1a) |
 | `AWAITING_IMPL` | write the minimum implementation | target **passes**, no new failures elsewhere; the target runs first, and the whole suite only once it passes (R9.1b, R9.1e) |
-| `AWAITING_REFACTOR` | refactor, or nothing | lint/typecheck clean and the close sweep green (R9.2). The cycle's own suites are **skipped** when the tree hash is unchanged since the GREEN commit — they just passed on an identical tree. The downstream sweep always runs, having not run yet. |
+| `AWAITING_REFACTOR` | refactor, or nothing | lint/typecheck clean and the close sweep green (R9.2). The cycle's own suites are **skipped** when the tree hash is unchanged since the GREEN commit — they just passed on an identical tree. A project with `sweep_suite = false` skips its own suite after a GREEN whatever the tree hash (R9.2). The downstream sweep always runs, having not run yet. |
 
 Outcomes that are not simple advancement:
 
@@ -412,6 +412,10 @@ Requirements:
   it), shell-quoted, at every occurrence. Other text, braces included, passes to the shell
   unchanged. A `[run]` that is not a table, or a `pre_start` that is not a string, is refused
   when `tdd.toml` is loaded.
+- **R7.17** A project may declare `sweep_suite`, a boolean (default `true`). `false` keeps the
+  project in the close sweep, gates included, and skips its suite there when R9.2 says so. Any
+  other value is refused when `tdd.toml` is loaded. `in_close_sweep = false` takes precedence:
+  the project is then out of the sweep entirely.
 
 ### 7.2 Plan front-matter
 
@@ -740,9 +744,14 @@ For the passed-on-arrival case, which occurred in 4 of 8 executed cycles in the 
 - **R9.2** On the transition out of `AWAITING_REFACTOR`, the close sweep runs: the cycle's own
   projects, plus every project **downstream of an artifact the cycle modified** per the
   `consumed_by` edges in §7.1, plus lint and typecheck for each. Projects with
-  `in_close_sweep = false` are always excluded. The close sweep runs lint and typecheck for
-  **every project in scope before any suite**; if any gate fails, the sweep returns immediately
-  without running any suite.
+  `in_close_sweep = false` are always excluded. A project with `sweep_suite = false` (R7.17)
+  stays in the sweep, and its lint and typecheck run. Only its suite is skipped, and only when
+  it is one of the cycle's own projects and the cycle has a GREEN invocation (R9.1b), whether
+  or not the tree changed since. A refactor cycle, a pin cycle and a standard cycle that reached
+  `AWAITING_REFACTOR` through a sensitivity check have none, and run it. So does a project the
+  sweep reaches only downstream of an artifact. Nothing is recorded for a skipped suite (#333).
+  The close sweep runs lint and typecheck for **every project in scope before any suite**; if
+  any gate fails, the sweep returns immediately without running any suite.
 - **R9.3** A **full sweep** — every registered project, lint and typecheck, including
   `in_close_sweep = false` suites — runs once at plan completion.
 - **R9.4** Rationale: a per-cycle sweep of all four projects with `mypy` and `tsc` costs minutes,

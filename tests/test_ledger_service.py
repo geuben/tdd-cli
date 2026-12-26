@@ -341,7 +341,7 @@ def test_a_request_the_service_cannot_answer_is_an_error_not_a_hang_up(repo, spl
         error_of(split_guest.socket, repo_path, "cycle", 1, 2, 3),  # arguments do not bind
         error_of(split_guest.socket, repo_path, "get_meta", ["k"]),  # the method raises
     ]
-    assert errors == ["RuntimeError"] * 3
+    assert errors == ["LedgerError"] * 3
 
 
 def test_a_connection_that_never_opened_a_ledger_closes_cleanly(split_guest, capsys):
