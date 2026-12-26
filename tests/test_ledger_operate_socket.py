@@ -16,9 +16,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from conftest import run_cli
 from tddcli import ledger as ledger_mod
 from tddcli import service, wire
 from test_ledger_report_socket import TWO_RUNS, answer, host_ledger
+from test_ledger_service import host_file, start_run
 
 T0 = "2026-09-01T10:00:00+00:00"
 T1 = "2026-09-01T10:10:00+00:00"
@@ -384,3 +386,22 @@ def test_abandon_touches_only_its_own_sources_claims(operate_service):
             v.close()
 
     assert (outcome, claims("vm-1"), claims("vm-2")) == ("abandoned", [False, False], [True, True])
+
+
+def test_the_guests_next_run_start_is_accepted_after_an_abandon(repo, split_guest, ledger_service):
+    run_id = start_run(repo)["run"]["id"]
+    slug = host_file(ledger_service, repo).stem
+
+    result = answer(
+        ledger_service.operate,
+        "abandon",
+        repo=slug,
+        source="vm-1",
+        run_id=run_id,
+        reason="stale",
+        account="dispatch-console:geuben",
+    )
+    # The plan is committed already: `start_run` again would make an empty commit.
+    again = run_cli(repo, "run", "start", "--plan", "tasks/plan.md")
+
+    assert (outcome_of(result), again.get("ok")) == ("abandoned", True)
