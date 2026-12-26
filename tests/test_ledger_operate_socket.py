@@ -8,13 +8,14 @@ import os
 import shutil
 import stat
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from tddcli import ledger as ledger_mod
-from tddcli import service
+from tddcli import service, wire
 from test_ledger_report_socket import TWO_RUNS, answer, host_ledger
 
 T0 = "2026-09-01T10:00:00+00:00"
@@ -104,6 +105,25 @@ def add_run(home: Path, *, source="vm-1", worktree="/wt", outcome=None) -> int:
             outcome=outcome,
             preexisting_dirty="[]",
             source=source,
+        )
+    finally:
+        ledger.close()
+
+
+def add_claim(
+    home: Path, table: str, *, source, worktree="/wt", hostname="guest-host", pid=4242, age_min=0
+) -> None:
+    """One `advance_claim` or `baseline_claim` of `source`'s, taken `age_min` minutes ago."""
+    started = datetime.now(timezone.utc) - timedelta(minutes=age_min)
+    ledger = ledger_mod.Ledger(Path("/somerepo"), path=home / HOST_FILE, source=source)
+    try:
+        ledger.insert(
+            table,
+            source=source,
+            worktree_path=worktree,
+            hostname=hostname,
+            pid=pid,
+            started_at=started.isoformat(),
         )
     finally:
         ledger.close()
@@ -301,3 +321,17 @@ def test_abandon_refuses_an_ended_run_unless_it_is_blocked(operate_service):
         "run_ended",
         "abandoned",
     ]
+
+
+def test_a_live_advance_claim_refuses_the_abandon(operate_service):
+    home = operate_service.home
+    run_id = add_run(home)
+    add_claim(home, "advance_claim", source="vm-1", hostname="guest-host", pid=4242)
+
+    try:
+        wire.call(operate_service.operate, "abandon", **fields(run_id=run_id))
+        got: object = "abandoned"
+    except wire.LedgerRefused as exc:
+        got = (exc.refusal, "pid 4242" in exc.error)
+
+    assert (got, run_outcome(operate_service, run_id)) == (("advance_in_flight", True), None)
