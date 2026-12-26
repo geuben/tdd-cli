@@ -13,8 +13,18 @@ from types import SimpleNamespace
 
 import pytest
 
+from tddcli import ledger as ledger_mod
 from tddcli import service
 from test_ledger_report_socket import TWO_RUNS, answer, host_ledger
+
+T0 = "2026-09-01T10:00:00+00:00"
+T1 = "2026-09-01T10:10:00+00:00"
+
+#: `host_ledger`'s and `add_run`'s repository, `somerepo`, as the service files it.
+HOST_FILE = "somerepo.sqlite3"
+
+#: A request field left out.
+MISSING = object()
 
 
 @pytest.fixture
@@ -67,6 +77,63 @@ def view(sock):
     if not isinstance(f, str):
         f = [(r["repo"], r["run_id"], r["source"]) for r in f["runs"]]
     return m, f, log
+
+
+def add_run(home: Path, *, source="vm-1", worktree="/wt", outcome=None) -> int:
+    """One run of `source` in `somerepo`'s host ledger, ended with `outcome` when given."""
+    home.mkdir(parents=True, exist_ok=True)
+    ledger = ledger_mod.Ledger(Path("/somerepo"), path=home / HOST_FILE, source=source)
+    try:
+        contract = ledger.insert(
+            "plan_contract",
+            plan_path="tasks/p.md",
+            status="declared",
+            declared_cycles='[{"n": 1}]',
+            annotation_keys="[]",
+            registered_at=T0,
+            source=source,
+        )
+        return ledger.insert(
+            "run",
+            plan_contract_id=contract,
+            executor_model="m",
+            executor_source="declared",
+            worktree_path=worktree,
+            started_at=T0,
+            ended_at=T1 if outcome else None,
+            outcome=outcome,
+            preexisting_dirty="[]",
+            source=source,
+        )
+    finally:
+        ledger.close()
+
+
+def fields(**overrides) -> dict:
+    """An `abandon` request's keyword fields; one given as `MISSING` is left out."""
+    base = {
+        "repo": "somerepo",
+        "source": "vm-1",
+        "reason": "stale: dead session",
+        "account": "dispatch-console:geuben",
+        **overrides,
+    }
+    return {k: v for k, v in base.items() if v is not MISSING}
+
+
+def abandon(ns, **overrides):
+    return answer(ns.operate, "abandon", **fields(**overrides))
+
+
+def outcome_of(result):
+    return result["outcome"] if isinstance(result, dict) else result
+
+
+def host(ns) -> ledger_mod.Ledger:
+    """`somerepo`'s host ledger, read-only, across every source."""
+    reader = ledger_mod.open_readonly(ns.home / HOST_FILE, source=None)
+    assert reader is not None
+    return reader
 
 
 def test_the_operate_socket_answers_reads_as_the_report_socket_does(operate_service):
@@ -135,3 +202,28 @@ def test_an_operate_socket_on_another_sockets_path_is_refused(tmp_path):
     ]
 
     assert [refused(tmp_path, body) for body in cases] == [True, True, True]
+
+
+def test_abandon_ends_the_run_and_records_who_asked(operate_service):
+    run_id = add_run(operate_service.home)
+    operate_service.service.bind("vm-1", "model-x")
+
+    result = abandon(operate_service, run_id=run_id)
+    reader = host(operate_service)
+    try:
+        row = reader.abandonment(run_id)
+        run = reader.run(run_id)
+    finally:
+        reader.close()
+    recorded = (
+        None
+        if row is None
+        else (row["reason"], row["account"], row["executor_model"], row["executor_source"])
+    )
+
+    assert run is not None
+    assert (result, run["outcome"], recorded) == (
+        {"run_id": run_id, "source": "vm-1", "outcome": "abandoned"},
+        "abandoned",
+        ("stale: dead session", "dispatch-console:geuben", "unknown", "operate_socket"),
+    )
