@@ -76,6 +76,8 @@ class ServiceConfig:
     #: A socket that answers `bind` and `unbind` alone, given to `bind_group`.
     bind_socket: Path | None = None
     bind_group: str | None = None
+    #: A socket that answers the report reads and `abandon`, for an operator's dashboard.
+    operate_socket: Path | None = None
 
 
 def config_path() -> Path:
@@ -102,6 +104,7 @@ def load_config(path: Path | None = None) -> ServiceConfig:
         # A listener replaces any socket at its path: the admin socket would be lost.
         raise ServiceConfigError(f"{path}: [service] report_socket must not be admin_socket")
     bind_socket = section.get("bind_socket")
+    operate = section.get("operate_socket")
     if bool(bind_socket) != bool(section.get("bind_group")):
         raise ServiceConfigError(f"{path}: [service] bind_socket and bind_group go together")
     if bind_socket and Path(bind_socket) == Path(section["admin_socket"]):
@@ -121,6 +124,7 @@ def load_config(path: Path | None = None) -> ServiceConfig:
         report_socket=Path(report) if report else None,
         bind_socket=Path(bind_socket) if bind_socket else None,
         bind_group=section.get("bind_group"),
+        operate_socket=Path(operate) if operate else None,
     )
 
 
@@ -424,6 +428,7 @@ class Service:
         self.listeners: dict[str | None, _Listener] = {}
         self.report_listener: _Listener | None = None
         self.bind_listener: _Listener | None = None
+        self.operate_listener: _Listener | None = None
         self.executors: dict[str | None, str | None] = {}
         # Worker leases held by guests, across every source: one budget per host. A
         # lease is its connection, held open for as long as the suite runs.
@@ -441,6 +446,8 @@ class Service:
             self.bind_listener = _Listener(
                 self.config.bind_socket, self, None, bind_only=True, group=self.config.bind_group
             )
+        if self.config.operate_socket is not None:
+            self.operate_listener = _Listener(self.config.operate_socket, self, None)
         for name, entry in sorted(self._saved().items()):
             self.add_source(name, Path(entry["socket"]), entry.get("executor"))
 
@@ -469,6 +476,9 @@ class Service:
         if self.bind_listener is not None:
             self.bind_listener.close()
             self.bind_listener = None
+        if self.operate_listener is not None:
+            self.operate_listener.close()
+            self.operate_listener = None
 
     def add_source(self, name: str, socket_path: Path, executor: str | None = None) -> None:
         self.executors[name] = executor
