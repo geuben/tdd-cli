@@ -686,6 +686,11 @@ class Service:
             if not known:
                 return _refusal("run_not_found", f"no run {run_id!r} of {source} in {repo}")
             assert isinstance(run_id, int)
+            run = ledger.run(run_id)
+            assert run is not None
+            # A blocked run has ended, but waits for someone: it can be abandoned.
+            if run["ended_at"] is not None and run["outcome"] != "blocked":
+                return _refusal("run_ended", f"run {run_id} already ended {run['outcome']}")
             # The service knows the channel, not the model; `account` says who asked. A
             # source's binding is not applied: the bound model did not end the run.
             ledger.abandon_run(
