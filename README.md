@@ -368,7 +368,10 @@ friction log names the reason on an `Abandoned:` line in its header.
 
 When the worktree is gone, abandon by id from any worktree of the repo: `tdd run abandon
 --run <id> --reason "<why>"`. `--run` is accepted only for a run whose worktree no longer
-exists or is the caller's own, so one agent cannot end another's live run.
+exists or is the caller's own, so one agent cannot end another's live run. On a split
+runner's host, an operator's dashboard can also abandon a run through the ledger service's
+operate socket (`tdd docs split`), which records the account it is given with
+`executor_source: "operate_socket"`.
 
 Refusals, under `result.reason`, write nothing: `reason_required` (blank reason),
 `no_run` (no live or blocked run here), `run_not_found`, `run_ended` (already complete or
@@ -901,7 +904,7 @@ cannot become:
   share at its own cores (`core_budget` in its runner.toml). The operator binds or unbinds
   each source's model, and can give an orchestrator a socket that does only that. An optional
   read-only report socket gives a dashboard every source's metrics, fleet and logs, and
-  nothing else.
+  nothing else. An optional operate socket adds one write to those reads: abandoning a run.
 
 `tdd docs split` ([docs/split-runner.md](docs/split-runner.md)) has the setup, the
 verification checklist, and what split mode does not protect against.

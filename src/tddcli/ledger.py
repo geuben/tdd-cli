@@ -662,6 +662,12 @@ def claim_is_stale(hostname: str, pid: int, started_at: str) -> bool:
         except PermissionError:
             # Pid exists but owned by someone else — alive.
             return False
+    return claim_is_old(started_at)
+
+
+def claim_is_old(started_at: str) -> bool:
+    """Whether a claim was taken more than 60 minutes ago: the staleness rule for a pid
+    that cannot be judged where the claim is read."""
     started = datetime.fromisoformat(started_at)
     if started.tzinfo is None:
         started = started.replace(tzinfo=timezone.utc)

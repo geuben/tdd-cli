@@ -6,7 +6,8 @@ guest root could rewrite it. So the runner keeps none, and reads and writes the 
 through a socket the host forwards into the guest.
 
 The service listens on one socket per source, plus an admin socket for the operator,
-and optionally a report socket that answers the operator's reads and nothing else.
+and optionally a report socket that answers the operator's reads and nothing else, and
+an operate socket that answers those reads and `abandon`, for an operator's dashboard.
 A connection's source is the listener it arrived on, never anything the client sends:
 the protocol has no source field at all.
 """
@@ -28,6 +29,7 @@ import tomllib
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import TypeGuard
 
 from . import fleet, leases, render, runner, wire
 from . import ledger as ledger_mod
@@ -39,8 +41,8 @@ CONFIG_ENV = "TDD_LEDGER_SERVICE_CONFIG"
 SOURCES_FILE = "sources.json"
 
 #: The admin socket is the service account's alone; a guest's is shared with the group
-#: the operator forwards it through, and so is the report socket, which the operator
-#: keeps to one account with an ACL on its directory.
+#: the operator forwards it through, and so are the report and operate sockets, which the
+#: operator keeps to one account each with an ACL on their directories.
 ADMIN_MODE = 0o600
 GUEST_MODE = 0o660
 #: The bind socket is shared with the group the operator gives its orchestrator.
@@ -55,6 +57,10 @@ CLOSED_RUN_EXEMPT = frozenset({"add_note"})
 
 #: The only requests the report socket answers: reads, for an operator's dashboard.
 REPORT_METHODS = frozenset({"metrics", "fleet", "log"})
+
+#: All the operate socket answers: the report reads, and the one write an operator's
+#: dashboard needs, ending a run that holds a worktree.
+OPERATE_METHODS = REPORT_METHODS | {"abandon"}
 
 #: Writes that record who executed a run: the service sets the executor on them.
 STAMPED = frozenset({"start_run", "abandon_run"})
@@ -76,6 +82,8 @@ class ServiceConfig:
     #: A socket that answers `bind` and `unbind` alone, given to `bind_group`.
     bind_socket: Path | None = None
     bind_group: str | None = None
+    #: A socket that answers the report reads and `abandon`, for an operator's dashboard.
+    operate_socket: Path | None = None
 
 
 def config_path() -> Path:
@@ -102,12 +110,17 @@ def load_config(path: Path | None = None) -> ServiceConfig:
         # A listener replaces any socket at its path: the admin socket would be lost.
         raise ServiceConfigError(f"{path}: [service] report_socket must not be admin_socket")
     bind_socket = section.get("bind_socket")
+    operate = section.get("operate_socket")
     if bool(bind_socket) != bool(section.get("bind_group")):
         raise ServiceConfigError(f"{path}: [service] bind_socket and bind_group go together")
     if bind_socket and Path(bind_socket) == Path(section["admin_socket"]):
         raise ServiceConfigError(f"{path}: [service] bind_socket must not be admin_socket")
     if report and bind_socket and Path(report) == Path(bind_socket):
         raise ServiceConfigError(f"{path}: [service] report_socket must not be bind_socket")
+    if operate:
+        for key in ("admin_socket", "report_socket", "bind_socket"):
+            if section.get(key) and Path(operate) == Path(section[key]):
+                raise ServiceConfigError(f"{path}: [service] operate_socket must not be {key}")
     if bind_socket:
         try:
             grp.getgrnam(section["bind_group"])
@@ -121,6 +134,7 @@ def load_config(path: Path | None = None) -> ServiceConfig:
         report_socket=Path(report) if report else None,
         bind_socket=Path(bind_socket) if bind_socket else None,
         bind_group=section.get("bind_group"),
+        operate_socket=Path(operate) if operate else None,
     )
 
 
@@ -157,12 +171,14 @@ class _Session:
         conn: socket.socket,
         bind_only: bool = False,
         report_only: bool = False,
+        operate_only: bool = False,
     ):
         self.service = service
         self.source = source
         self.bind_only = bind_only
         self.conn = conn
         self.report_only = report_only
+        self.operate_only = operate_only
         self.ledger: ledger_mod.Ledger | None = None
 
     def answer(self, request: dict) -> dict:
@@ -172,6 +188,9 @@ class _Session:
         if self.report_only:
             # The report socket: reads, and not even `ping` besides.
             return self._operator(self.service.report, method, args, kwargs)
+        if self.operate_only:
+            # The operate socket: the report reads, and not even `ping` besides.
+            return self._operator(self.service.operate, method, args, kwargs)
         if self.bind_only:
             if method not in BIND_METHODS:
                 return _refusal(
@@ -326,6 +345,11 @@ def _well_formed_repo(repo) -> bool:
     )
 
 
+def _given(text) -> TypeGuard[str]:
+    """Whether a request field is text with something in it besides whitespace."""
+    return isinstance(text, str) and bool(text.strip())
+
+
 def _since(raw) -> datetime | None:
     """A `metrics` request's `since`, as a time; ValueError unless it carries an offset.
 
@@ -370,6 +394,7 @@ class _Handler(socketserver.StreamRequestHandler):
             self.request,
             bind_only=listener.bind_only,
             report_only=listener.report_only,
+            operate_only=listener.operate_only,
         )
         try:
             while (request := wire.receive(self.rfile)) is not None:
@@ -391,12 +416,14 @@ class _Listener(socketserver.ThreadingUnixStreamServer):
         bind_only: bool = False,
         group: str | None = None,
         report_only: bool = False,
+        operate_only: bool = False,
     ):
         self.path = path
         self.service = service
         self.source = source
         self.bind_only = bind_only
         self.report_only = report_only
+        self.operate_only = operate_only
         # A socket file left by a service that died is not a listener: replace it.
         with contextlib.suppress(FileNotFoundError):
             path.unlink()
@@ -407,7 +434,8 @@ class _Listener(socketserver.ThreadingUnixStreamServer):
             assert group is not None  # load_config refuses bind_socket without bind_group
             shutil.chown(path, group=group)
         else:
-            path.chmod(ADMIN_MODE if source is None and not report_only else GUEST_MODE)
+            operator = source is None and not (report_only or operate_only)
+            path.chmod(ADMIN_MODE if operator else GUEST_MODE)
         self.thread = threading.Thread(target=self.serve_forever, daemon=True)
         self.thread.start()
 
@@ -424,6 +452,7 @@ class Service:
         self.listeners: dict[str | None, _Listener] = {}
         self.report_listener: _Listener | None = None
         self.bind_listener: _Listener | None = None
+        self.operate_listener: _Listener | None = None
         self.executors: dict[str | None, str | None] = {}
         # Worker leases held by guests, across every source: one budget per host. A
         # lease is its connection, held open for as long as the suite runs.
@@ -440,6 +469,10 @@ class Service:
         if self.config.bind_socket is not None:
             self.bind_listener = _Listener(
                 self.config.bind_socket, self, None, bind_only=True, group=self.config.bind_group
+            )
+        if self.config.operate_socket is not None:
+            self.operate_listener = _Listener(
+                self.config.operate_socket, self, None, operate_only=True
             )
         for name, entry in sorted(self._saved().items()):
             self.add_source(name, Path(entry["socket"]), entry.get("executor"))
@@ -469,6 +502,9 @@ class Service:
         if self.bind_listener is not None:
             self.bind_listener.close()
             self.bind_listener = None
+        if self.operate_listener is not None:
+            self.operate_listener.close()
+            self.operate_listener = None
 
     def add_source(self, name: str, socket_path: Path, executor: str | None = None) -> None:
         self.executors[name] = executor
@@ -615,6 +651,72 @@ class Service:
         if method == "fleet":
             return _ok(self.fleet())
         return self.log(*args, readonly=True)
+
+    def operate(self, method: str | None, args: list, kwargs: dict) -> dict:
+        """A dashboard's request, from the operate socket: the report reads, and `abandon`."""
+        if method not in OPERATE_METHODS:
+            return _refusal("method_not_allowed", f"{method} is not answered on the operate socket")
+        if method == "abandon":
+            return self.abandon(kwargs)
+        return self.report(method, args, kwargs)
+
+    def abandon(self, fields: dict) -> dict:
+        """End a source's run as abandoned, recording the account that asked.
+
+        There is no `worktree_exists` check, as `tdd run abandon --run` has: that one
+        keeps an agent in one worktree from ending another agent's live run. This caller
+        is an operator acting on the host, not an agent in another worktree, and the
+        operate socket's mode is the access control.
+        """
+        reason, account = fields.get("reason"), fields.get("account")
+        if not _given(reason):
+            return _refusal("reason_required", "abandon needs a reason: say why the run ends")
+        if not _given(account):
+            return _refusal("account_required", "abandon needs the account that asks for it")
+        repo, source, run_id = fields.get("repo"), fields.get("source"), fields.get("run_id")
+        if not isinstance(source, str) or source not in self.executors:
+            return _refusal("unknown_source", f"no source named {source!r}")
+        # The type first: `host_files(None)` is every repository's file.
+        if not isinstance(repo, str) or repo not in self.host_files(repo):
+            return _refusal("unknown_repo", f"no ledger for {repo!r} on this host")
+        ledger = ledger_mod.Ledger(Path(repo), path=self.host_files(repo)[repo], source=source)
+        try:
+            # A missing run and another source's are refused alike, so ids cannot be
+            # probed; `Ledger.run` would find run 1 by `True` and run 2 by "2".
+            known = type(run_id) is int and ledger.run_source(run_id) == source
+            if not known:
+                return _refusal("run_not_found", f"no run {run_id!r} of {source} in {repo}")
+            assert isinstance(run_id, int)
+            run = ledger.run(run_id)
+            assert run is not None
+            # A blocked run has ended, but waits for someone: it can be abandoned.
+            if run["ended_at"] is not None and run["outcome"] != "blocked":
+                return _refusal("run_ended", f"run {run_id} already ended {run['outcome']}")
+            # A stale claim is released by `abandon_run`, not obeyed; a live one means an
+            # advance is mid-flight. Judged by age alone: every claim here was taken in a
+            # guest, whose pid means nothing on the host, even when the hostnames match.
+            claim = ledger_mod.judged_claim(
+                ledger.advance_claim_row(run["worktree_path"]),
+                lambda _host, _pid, started: ledger_mod.claim_is_old(started),
+            )
+            if claim is not None and not claim["stale"]:
+                return _refusal(
+                    "advance_in_flight",
+                    f"an advance is in flight (pid {claim['pid']}); stop it first",
+                )
+            # The service knows the channel, not the model; `account` says who asked. A
+            # source's binding is not applied: the bound model did not end the run.
+            ledger.abandon_run(
+                run_id,
+                reason=reason,
+                account=account,
+                executor_model="unknown",
+                executor_source="operate_socket",
+                at=ledger_mod.now(),
+            )
+        finally:
+            ledger.close()
+        return _ok({"run_id": run_id, "source": source, "outcome": "abandoned"})
 
     def admin(self, method: str | None, args: list, kwargs: dict) -> dict:
         """An operator's request, from the admin socket."""
