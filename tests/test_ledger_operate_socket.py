@@ -227,3 +227,37 @@ def test_abandon_ends_the_run_and_records_who_asked(operate_service):
         "abandoned",
         ("stale: dead session", "dispatch-console:geuben", "unknown", "operate_socket"),
     )
+
+
+def run_outcome(ns, run_id):
+    """The run's outcome in the host ledger; None while it is live."""
+    reader = host(ns)
+    try:
+        run = reader.run(run_id)
+    finally:
+        reader.close()
+    assert run is not None
+    return run["outcome"]
+
+
+def test_abandon_needs_a_reason_and_an_account(operate_service):
+    run_id = add_run(operate_service.home)
+    cases = [
+        {"reason": ""},
+        {"reason": "   "},
+        {"reason": MISSING},
+        {"reason": 5},
+        {"account": ""},
+        {"account": " "},
+        {"account": MISSING},
+    ]
+
+    answers = [outcome_of(abandon(operate_service, run_id=run_id, **c)) for c in cases]
+    answers.append(
+        outcome_of(answer(operate_service.operate, "abandon", "somerepo", "vm-1", run_id, "r", "a"))
+    )
+
+    assert (answers, run_outcome(operate_service, run_id)) == (
+        ["reason_required"] * 4 + ["account_required"] * 3 + ["reason_required"],
+        None,
+    )
