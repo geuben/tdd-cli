@@ -56,6 +56,10 @@ CLOSED_RUN_EXEMPT = frozenset({"add_note"})
 #: The only requests the report socket answers: reads, for an operator's dashboard.
 REPORT_METHODS = frozenset({"metrics", "fleet", "log"})
 
+#: All the operate socket answers: the report reads, and the one write an operator's
+#: dashboard needs, ending a run that holds a worktree.
+OPERATE_METHODS = REPORT_METHODS | {"abandon"}
+
 #: Writes that record who executed a run: the service sets the executor on them.
 STAMPED = frozenset({"start_run", "abandon_run"})
 
@@ -642,10 +646,37 @@ class Service:
         return self.log(*args, readonly=True)
 
     def operate(self, method: str | None, args: list, kwargs: dict) -> dict:
-        """A dashboard's request, from the operate socket: the report reads."""
-        if method in REPORT_METHODS:
-            return self.report(method, args, kwargs)
-        return _refusal("method_not_allowed", f"{method} is not answered on the operate socket")
+        """A dashboard's request, from the operate socket: the report reads, and `abandon`."""
+        if method not in OPERATE_METHODS:
+            return _refusal("method_not_allowed", f"{method} is not answered on the operate socket")
+        if method == "abandon":
+            return self.abandon(kwargs)
+        return self.report(method, args, kwargs)
+
+    def abandon(self, fields: dict) -> dict:
+        """End a source's run as abandoned, recording the account that asked.
+
+        There is no `worktree_exists` check, as `tdd run abandon --run` has: that one
+        keeps an agent in one worktree from ending another agent's live run. This caller
+        is an operator acting on the host, not an agent in another worktree, and the
+        operate socket's mode is the access control.
+        """
+        repo, source, run_id = fields["repo"], fields["source"], fields["run_id"]
+        ledger = ledger_mod.Ledger(Path(repo), path=self.host_files(repo)[repo], source=source)
+        try:
+            # The service knows the channel, not the model; `account` says who asked. A
+            # source's binding is not applied: the bound model did not end the run.
+            ledger.abandon_run(
+                run_id,
+                reason=fields["reason"],
+                account=fields["account"],
+                executor_model="unknown",
+                executor_source="operate_socket",
+                at=ledger_mod.now(),
+            )
+        finally:
+            ledger.close()
+        return _ok({"run_id": run_id, "source": source, "outcome": "abandoned"})
 
     def admin(self, method: str | None, args: list, kwargs: dict) -> dict:
         """An operator's request, from the admin socket."""
