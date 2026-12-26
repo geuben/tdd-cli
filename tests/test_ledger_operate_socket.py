@@ -1,0 +1,72 @@
+"""The ledger service's operate socket (#337): the report reads, plus `abandon`, for an
+operator's dashboard that must not be handed the admin socket."""
+
+from __future__ import annotations
+
+import shutil
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from tddcli import service
+from test_ledger_report_socket import TWO_RUNS, answer, host_ledger
+
+
+@pytest.fixture
+def ledger_service(tmp_path, monkeypatch):
+    """`conftest.ledger_service`, with a report socket and an operate socket beside the
+    admin socket, so that `split_guest` runs against a service that has them."""
+    sockets = Path(tempfile.mkdtemp(dir="/tmp", prefix="tdd-"))
+    home = tmp_path / "host-ledgers"
+    cfg = tmp_path / "ledger.toml"
+    cfg.write_text(
+        f'[service]\nadmin_socket = "{sockets / "admin.sock"}"\nhome = "{home}"\n'
+        f'report_socket = "{sockets / "report.sock"}"\n'
+        f'operate_socket = "{sockets / "operate.sock"}"\n'
+    )
+    monkeypatch.setenv("TDD_LEDGER_SERVICE_CONFIG", str(cfg))
+    svc = service.Service(service.load_config(cfg))
+    svc.start()
+    try:
+        yield SimpleNamespace(
+            service=svc,
+            home=home,
+            dir=sockets,
+            config=cfg,
+            admin=sockets / "admin.sock",
+            report=sockets / "report.sock",
+            operate=sockets / "operate.sock",
+        )
+    finally:
+        svc.stop()
+        shutil.rmtree(sockets, ignore_errors=True)
+
+
+@pytest.fixture
+def operate_service(ledger_service):
+    """The service, with the sources vm-1 and vm-2."""
+    for name in ("vm-1", "vm-2"):
+        ledger_service.service.add_source(name, ledger_service.dir / f"{name}.sock", executor=None)
+    return ledger_service
+
+
+def view(sock):
+    """`metrics`, `fleet` and `log` from one socket, without their clock-moving fields."""
+    m, f, log = (
+        answer(sock, "metrics"),
+        answer(sock, "fleet"),
+        answer(sock, "log", "somerepo", 1),
+    )
+    if not isinstance(m, str):
+        m = [(r["run"], r["source"], r["outcome"]) for r in m["repos"]["somerepo"]["runs"]]
+    if not isinstance(f, str):
+        f = [(r["repo"], r["run_id"], r["source"]) for r in f["runs"]]
+    return m, f, log
+
+
+def test_the_operate_socket_answers_reads_as_the_report_socket_does(operate_service):
+    host_ledger(operate_service.home, TWO_RUNS)
+
+    assert view(operate_service.operate) == view(operate_service.report)
