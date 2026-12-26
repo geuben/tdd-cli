@@ -28,6 +28,7 @@ import tomllib
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import TypeGuard
 
 from . import fleet, leases, render, runner, wire
 from . import ledger as ledger_mod
@@ -343,7 +344,7 @@ def _well_formed_repo(repo) -> bool:
     )
 
 
-def _given(text) -> bool:
+def _given(text) -> TypeGuard[str]:
     """Whether a request field is text with something in it besides whitespace."""
     return isinstance(text, str) and bool(text.strip())
 
