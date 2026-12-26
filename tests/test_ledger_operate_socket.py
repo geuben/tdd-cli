@@ -286,3 +286,18 @@ def test_abandon_refuses_a_run_it_cannot_find(operate_service):
         ["unknown_source"] * 3 + ["unknown_repo"] * 3 + ["run_not_found"] * 5,
         [None, None],
     )
+
+
+def test_abandon_refuses_an_ended_run_unless_it_is_blocked(operate_service):
+    home = operate_service.home
+    runs = [
+        add_run(home, worktree="/wt-c", outcome="complete"),
+        add_run(home, worktree="/wt-a", outcome="abandoned"),
+        add_run(home, worktree="/wt-b", outcome="blocked"),
+    ]
+
+    assert [outcome_of(abandon(operate_service, run_id=r)) for r in runs] == [
+        "run_ended",
+        "run_ended",
+        "abandoned",
+    ]
