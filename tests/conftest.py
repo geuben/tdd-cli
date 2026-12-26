@@ -29,6 +29,16 @@ def _isolated_lease_dir(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _lean_fixture_pytest(monkeypatch):
+    """The fixture repos' suites are run by a real `pytest`, several times a test, and
+    each start would otherwise import every plugin in this venv (xdist and its
+    execnet among them) that none of those suites uses. Load only the one the
+    adapter reads. This process is already running, so it is unaffected."""
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.setenv("PYTEST_PLUGINS", "pytest_jsonreport")
+
+
+@pytest.fixture(autouse=True)
 def _pinned_executor_identity(monkeypatch):
     """A developer's shell resolves identity from its live Claude session; CI
     resolves nothing and every run logs executor_unknown. Pin a declared
@@ -265,11 +275,18 @@ def _repo_templates(tmp_path_factory):
     """
     built: dict[str, Path] = {}
 
-    def template(name: str, build) -> Path:
+    def template(name: str, build, on: tuple | None = None) -> Path:
+        """`on` names the template this one is layered over, as `(name, build)`: its
+        repo is copied and `build` commits on top, so the history is the same two
+        commits a test would have made itself."""
         if name not in built:
             root = tmp_path_factory.mktemp(f"template-{name}") / "workspace"
-            build(root)
-            _init_repo(root)
+            if on is None:
+                build(root)
+                _init_repo(root)
+            else:
+                shutil.copytree(template(*on), root, symlinks=True)
+                build(root)
             built[name] = root
         return built[name]
 
@@ -364,13 +381,7 @@ def repo_xctest(tmp_path, ledger_home, _repo_templates):
     return root
 
 
-@pytest.fixture
-def repo_multi(repo, ledger_home):
-    """`repo` plus an empty vitest `frontend` (a `package.json`, no test files).
-
-    Both projects are reachable from a plan that declares both, so `run start`
-    probes both and reports `baselines: {backend: 0, frontend: 0}`.
-    """
+def _build_repo_multi(repo: Path) -> None:
     (repo / "frontend").mkdir()
     (repo / "frontend" / "package.json").write_text('{"name": "frontend", "version": "1.0.0"}\n')
     (repo / "tdd.toml").write_text(
@@ -390,17 +401,22 @@ def repo_multi(repo, ledger_home):
     )
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "add empty vitest frontend")
-    return repo
 
 
 @pytest.fixture
-def repo_three(repo, ledger_home):
-    """`repo` (backend) plus two extra pytest projects — `svc` and `other` — and an
-    artifact `schema` produced_by `backend`, consumed_by `svc`.
+def repo_multi(tmp_path, ledger_home, _repo_templates):
+    """`repo` plus an empty vitest `frontend` (a `package.json`, no test files).
 
-    Under scoped baseline capture, `run start` with a plan declaring only `backend`
-    probes `backend` and `svc` (reachable via the artifact edge) but skips `other`.
+    Both projects are reachable from a plan that declares both, so `run start`
+    probes both and reports `baselines: {backend: 0, frontend: 0}`.
     """
+    root = tmp_path / "workspace"
+    template = _repo_templates("repo_multi", _build_repo_multi, on=("repo", _build_repo))
+    shutil.copytree(template, root, symlinks=True)
+    return root
+
+
+def _build_repo_three(repo: Path) -> None:
     for name in ("svc", "other"):
         (repo / name / "tests").mkdir(parents=True)
         (repo / name / "tests" / "test_smoke.py").write_text("def test_smoke():\n    assert True\n")
@@ -429,18 +445,23 @@ def repo_three(repo, ledger_home):
     )
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "add svc, other, schema artifact")
-    return repo
 
 
 @pytest.fixture
-def repo_schema_other(repo, ledger_home):
-    """`repo` (backend) plus `svc` and `other` projects; artifact `schema` produced_by
-    `other`, consumed_by `svc`. Since the plan declares only `backend`, `svc` is
-    un-baselined — `other` is not reachable from `backend` via the artifact graph.
+def repo_three(tmp_path, ledger_home, _repo_templates):
+    """`repo` (backend) plus two extra pytest projects — `svc` and `other` — and an
+    artifact `schema` produced_by `backend`, consumed_by `svc`.
 
-    `svc` carries a pre-committed failing test; writing a file under `other/` during a
-    run touches `schema`'s producer root, pulling un-baselined `svc` into the close sweep.
+    Under scoped baseline capture, `run start` with a plan declaring only `backend`
+    probes `backend` and `svc` (reachable via the artifact edge) but skips `other`.
     """
+    root = tmp_path / "workspace"
+    template = _repo_templates("repo_three", _build_repo_three, on=("repo", _build_repo))
+    shutil.copytree(template, root, symlinks=True)
+    return root
+
+
+def _build_repo_schema_other(repo: Path) -> None:
     for name in ("svc", "other"):
         (repo / name / "tests").mkdir(parents=True)
     (repo / "svc" / "tests" / "test_svc.py").write_text("def test_svc_fails():\n    assert False\n")
@@ -470,16 +491,26 @@ def repo_schema_other(repo, ledger_home):
     )
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "add svc, other (schema from other to svc)")
-    return repo
 
 
 @pytest.fixture
-def repo_broken(repo, ledger_home):
-    """`repo` plus a second pytest project `verify` that cannot collect.
+def repo_schema_other(tmp_path, ledger_home, _repo_templates):
+    """`repo` (backend) plus `svc` and `other` projects; artifact `schema` produced_by
+    `other`, consumed_by `svc`. Since the plan declares only `backend`, `svc` is
+    un-baselined — `other` is not reachable from `backend` via the artifact graph.
 
-    Mirrors a missing-dependency incident. `run start` refuses this project, so the
-    fixture is only usable by doctor tests, which need no run.
+    `svc` carries a pre-committed failing test; writing a file under `other/` during a
+    run touches `schema`'s producer root, pulling un-baselined `svc` into the close sweep.
     """
+    root = tmp_path / "workspace"
+    template = _repo_templates(
+        "repo_schema_other", _build_repo_schema_other, on=("repo", _build_repo)
+    )
+    shutil.copytree(template, root, symlinks=True)
+    return root
+
+
+def _build_repo_broken(repo: Path) -> None:
     (repo / "verify" / "tests").mkdir(parents=True)
     (repo / "verify" / "tests" / "test_v.py").write_text(
         "import yaml_does_not_exist\n\ndef test_v():\n    assert True\n"
@@ -501,7 +532,19 @@ def repo_broken(repo, ledger_home):
     )
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "add broken verify project")
-    return repo
+
+
+@pytest.fixture
+def repo_broken(tmp_path, ledger_home, _repo_templates):
+    """`repo` plus a second pytest project `verify` that cannot collect.
+
+    Mirrors a missing-dependency incident. `run start` refuses this project, so the
+    fixture is only usable by doctor tests, which need no run.
+    """
+    root = tmp_path / "workspace"
+    template = _repo_templates("repo_broken", _build_repo_broken, on=("repo", _build_repo))
+    shutil.copytree(template, root, symlinks=True)
+    return root
 
 
 def write_plan(repo: Path, body: str, name: str = "tasks/plan.md") -> str:
