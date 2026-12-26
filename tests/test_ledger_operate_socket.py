@@ -363,3 +363,24 @@ def test_the_service_judges_an_advance_claim_by_its_age_alone(operate_service):
         "advance_in_flight",
         "abandoned",
     ]
+
+
+def test_abandon_touches_only_its_own_sources_claims(operate_service):
+    home = operate_service.home
+    run_id = add_run(home)
+    add_claim(home, "baseline_claim", source="vm-1")
+    add_claim(home, "advance_claim", source="vm-1", age_min=61)
+    add_claim(home, "baseline_claim", source="vm-2")
+    add_claim(home, "advance_claim", source="vm-2")
+
+    outcome = outcome_of(abandon(operate_service, run_id=run_id))
+
+    def claims(source):
+        v = ledger_mod.open_readonly(home / HOST_FILE, source=source)
+        assert v is not None
+        try:
+            return [r is not None for r in (v.claim_row("/wt"), v.advance_claim_row("/wt"))]
+        finally:
+            v.close()
+
+    assert (outcome, claims("vm-1"), claims("vm-2")) == ("abandoned", [False, False], [True, True])
