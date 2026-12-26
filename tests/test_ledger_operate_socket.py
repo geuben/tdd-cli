@@ -261,3 +261,28 @@ def test_abandon_needs_a_reason_and_an_account(operate_service):
         ["reason_required"] * 4 + ["account_required"] * 3 + ["reason_required"],
         None,
     )
+
+
+def test_abandon_refuses_a_run_it_cannot_find(operate_service):
+    a = add_run(operate_service.home)
+    b = add_run(operate_service.home, source="vm-2")
+    cases = [
+        {"source": "vm-9"},
+        {"source": ["vm-1"]},
+        {"source": MISSING},
+        {"repo": "otherrepo"},
+        {"repo": ["somerepo"]},
+        {"repo": None},
+        {"run_id": 99},
+        {"run_id": b},
+        {"run_id": str(a)},
+        {"run_id": True},
+        {"run_id": MISSING},
+    ]
+
+    answers = [outcome_of(abandon(operate_service, **{"run_id": a, **c})) for c in cases]
+
+    assert (answers, [run_outcome(operate_service, r) for r in (a, b)]) == (
+        ["unknown_source"] * 3 + ["unknown_repo"] * 3 + ["run_not_found"] * 5,
+        [None, None],
+    )
