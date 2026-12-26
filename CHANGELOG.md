@@ -43,6 +43,24 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   socket already did. `wire` raises that answer as `LedgerError`, a `RuntimeError`, and
   `tdd` reports it with `reason: "ledger_error"`, on the host and in a guest.
 
+### Fixed
+
+- **gradle: a dependency the build cannot resolve is `dependency_unresolved`, not
+  `not_collected`** (#322). When Gradle stopped at `Could not resolve all files for
+  configuration …` (no network, or a Gradle home without the artifact), the adapter
+  reported the target `not_collected`, and `advance` replied `create_stub` as if the test
+  imported a missing symbol. The target is now `dependency_unresolved`. `advance` replies
+  `resolve_blocker`, with the targets under `result.dependency_unresolved`, the
+  unresolved coordinates under `result.unresolved_dependencies` and the build's message
+  under `result.failure`. Resolve them from a context that can reach the repository, then
+  `tdd advance --retry`. Nothing is committed and no stub is asked for. The verb set does
+  not change. The same holds at GREEN, where the reply was `write_implementation` ("Target
+  still failing"). `tdd sensitivity check` used to count such a run as the mutation making
+  the target fail, and recorded a bite. It now refuses with `ok: false` and records nothing. A run
+  without a target keeps Gradle's `Could not resolve …` and `Could not find …` lines in its
+  error, so `run start` refuses such a baseline as `baseline_unreadable` naming the
+  coordinates, where it used to say only which task failed.
+
 ## [0.20.0] - 2026-12-04
 
 ### Added

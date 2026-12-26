@@ -3,17 +3,28 @@
 All tests run without a JDK, Gradle, or the Android SDK installed: they
 exercise the XML parsing, id namespacing and command construction against
 captured output strings, exactly as test_xctest_adapter.py tests xctest
-parsing against captured xcodebuild output. `_run_suite` is mocked; its
-side-effect writes the JUnit XML a real Gradle run would leave behind.
+parsing against captured xcodebuild output. `_run_suite` is mocked, and its
+side-effect writes the JUnit XML a real Gradle run would leave behind. The tests
+for a dependency the build cannot resolve (#322) also drive the CLI end to end
+through `fake_gradle.py`.
 """
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 from unittest.mock import patch
 
+from conftest import git, run_cli, write_plan
 from tddcli import config as config_mod
-from tddcli.adapters.base import FAILED, NOT_COLLECTED, NOT_FOUND, PASSED
+from tddcli.adapters.base import (
+    FAILED,
+    NOT_COLLECTED,
+    NOT_FOUND,
+    PASSED,
+    Verdict,
+    unresolved_dependencies,
+)
 from tddcli.adapters.gradle_adapter import _METHOD_RE, GradleAdapter
 
 # ---------------------------------------------------------------------------
@@ -467,3 +478,259 @@ def test_stub_hint_mentions_compile_and_not_collected(tmp_path):
     hint = adapter.stub_hint()
     assert "compile" in hint.lower()
     assert "not_collected" in hint
+
+
+# ---------------------------------------------------------------------------
+# A dependency the build cannot resolve (#322)
+# ---------------------------------------------------------------------------
+
+# Captured from Gradle 8.14.3 (a `java` project, `gradle test --tests ...`), 2026-12-12.
+UNREACHABLE_OUT = """\
+> Task :compileJava NO-SOURCE
+> Task :processResources NO-SOURCE
+> Task :classes UP-TO-DATE
+> Task :compileTestJava FAILED
+1 actionable task: 1 executed
+"""
+
+UNREACHABLE_ERR = """\
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':compileTestJava'.
+> Could not resolve all files for configuration ':testCompileClasspath'.
+   > Could not resolve com.example:some-lib:1.2.3.
+     Required by:
+         root project :
+      > Could not resolve com.example:some-lib:1.2.3.
+         > Could not get resource 'https://repo.maven.apache.org/maven2/com/example/some-lib/1.2.3/some-lib-1.2.3.pom'.
+            > Could not GET 'https://repo.maven.apache.org/maven2/com/example/some-lib/1.2.3/some-lib-1.2.3.pom'. Received status code 403 from server: Forbidden
+
+BUILD FAILED in 1s
+"""
+
+OFFLINE_ERR = """\
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':compileTestJava'.
+> Could not resolve all files for configuration ':testCompileClasspath'.
+   > Could not resolve com.example:some-lib:1.2.3.
+     Required by:
+         root project :
+      > No cached version of com.example:some-lib:1.2.3 available for offline mode.
+   > Could not resolve org.example:other-lib:4.5.
+     Required by:
+         root project :
+      > No cached version of org.example:other-lib:4.5 available for offline mode.
+
+BUILD FAILED in 3s
+"""
+
+NOT_IN_REPOSITORY_OUT = """\
+> Task :compileJava NO-SOURCE
+> Task :processResources NO-SOURCE
+> Task :classes UP-TO-DATE
+> Task :compileTestJava
+> Task :processTestResources NO-SOURCE
+> Task :testClasses
+> Task :test FAILED
+2 actionable tasks: 2 executed
+"""
+
+NOT_IN_REPOSITORY_ERR = """\
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':test'.
+> Could not resolve all files for configuration ':testRuntimeClasspath'.
+   > Could not find com.example:runtime-lib:2.0.0.
+     Searched in the following locations:
+       - file:/tmp/gp-repo/com/example/runtime-lib/2.0.0/runtime-lib-2.0.0.pom
+     Required by:
+         root project :
+
+BUILD FAILED in 3s
+"""
+
+
+def test_a_dependency_resolution_failure_is_dependency_unresolved_with_its_coordinates(tmp_path):
+    outputs = {
+        "unreachable": (UNREACHABLE_OUT, UNREACHABLE_ERR),
+        "offline": ("", OFFLINE_ERR),
+        "not in repository": (NOT_IN_REPOSITORY_OUT, NOT_IN_REPOSITORY_ERR),
+    }
+    found = {}
+    for name, (out, err) in outputs.items():
+        (tmp_path / name).mkdir()
+        adapter = make_adapter(tmp_path / name)
+        with patch.object(type(adapter), "_run_suite", return_value=(1, out, err)):
+            verdict = adapter.run(PASS, target_only=True)
+        found[name] = (verdict.target_outcome, verdict.unresolved_dependencies)
+    assert found == {
+        "unreachable": ("dependency_unresolved", ["com.example:some-lib:1.2.3"]),
+        "offline": (
+            "dependency_unresolved",
+            ["com.example:some-lib:1.2.3", "org.example:other-lib:4.5"],
+        ),
+        "not in repository": ("dependency_unresolved", ["com.example:runtime-lib:2.0.0"]),
+    }
+
+
+NEW_TEST_PLAN = """---
+cycles:
+  - n: 1
+    project: android
+    title: "a test that uses a new library"
+    test: "com.example.NewTest/usesLib"
+---
+# Plan
+"""
+
+PIN_NEW_TEST_PLAN = """---
+cycles:
+  - n: 1
+    project: android
+    pin_cycle: true
+    title: "a test that uses a new library"
+    test: "com.example.NewTest/usesLib"
+---
+# Plan
+"""
+
+COORDINATE = "com.example:some-lib:1.2.3"
+
+
+def write_new_test(repo: Path, status: str) -> None:
+    """The target, `com.example.NewTest/usesLib`, as source the adapter's grep collects."""
+    (repo / "android" / "src" / "test" / "kotlin" / "com" / "example" / "NewTest.kt").write_text(
+        "package com.example\n\nclass NewTest {\n    @Test fun usesLib() {}\n}\n"
+        f"// case: com.example.NewTest/usesLib = {status}\n"
+    )
+
+
+def leave_unresolved(repo: Path) -> None:
+    """Declare COORDINATE as a dependency the fake build cannot resolve."""
+    build = repo / "android" / "build.gradle.kts"
+    build.write_text(build.read_text() + f"unresolved: {COORDINATE}\n")
+
+
+def test_an_unresolved_dependency_at_red_or_pin_asks_to_resolve_it_not_for_a_stub(
+    repo_gradle, tmp_path
+):
+    cases = {"red": (NEW_TEST_PLAN, "fail"), "pin": (PIN_NEW_TEST_PLAN, "pass")}
+    replies = {}
+    for name, (body, status) in cases.items():
+        repo = tmp_path / name
+        shutil.copytree(repo_gradle, repo, symlinks=True)
+        plan = write_plan(repo, body)
+        assert run_cli(repo, "plan", "register", plan)["ok"]
+        assert run_cli(repo, "run", "start", "--plan", plan)["ok"]
+        write_new_test(repo, status)
+        leave_unresolved(repo)
+        reply = run_cli(repo, "advance")
+        replies[name] = (
+            reply["next_action"]["verb"],
+            reply["result"].get("dependency_unresolved"),
+            reply["result"].get("unresolved_dependencies"),
+            "`tdd advance --retry`" in reply["next_action"]["detail"],
+        )
+    target = "android::com.example.NewTest/usesLib"
+    expected = ("resolve_blocker", [target], [COORDINATE], True)
+    assert replies == {"red": expected, "pin": expected}
+
+
+def test_an_unresolved_dependency_at_green_asks_to_resolve_it(repo_gradle):
+    plan = write_plan(repo_gradle, NEW_TEST_PLAN)
+    assert run_cli(repo_gradle, "plan", "register", plan)["ok"]
+    assert run_cli(repo_gradle, "run", "start", "--plan", plan)["ok"]
+    write_new_test(repo_gradle, "fail")
+    assert run_cli(repo_gradle, "advance")["next_action"]["verb"] == "write_implementation"
+    write_new_test(repo_gradle, "pass")
+    leave_unresolved(repo_gradle)
+    reply = run_cli(repo_gradle, "advance")
+    assert (
+        reply["next_action"]["verb"],
+        reply["result"].get("unresolved_dependencies"),
+    ) == ("resolve_blocker", [COORDINATE])
+
+
+def test_a_sensitivity_check_that_cannot_resolve_dependencies_records_nothing(repo_gradle):
+    plan = write_plan(repo_gradle, PIN_NEW_TEST_PLAN)
+    assert run_cli(repo_gradle, "plan", "register", plan)["ok"]
+    assert run_cli(repo_gradle, "run", "start", "--plan", plan)["ok"]
+    write_new_test(repo_gradle, "pass")
+    assert run_cli(repo_gradle, "advance")["next_action"]["verb"] == "run_sensitivity_check"
+    assert run_cli(repo_gradle, "sensitivity", "begin")["ok"]
+    leave_unresolved(repo_gradle)
+    check = run_cli(repo_gradle, "sensitivity", "check")
+    end = run_cli(repo_gradle, "sensitivity", "end")
+    assert (
+        check["ok"],
+        check["next_action"]["verb"],
+        check["result"].get("unresolved_dependencies"),
+        end["ok"],
+    ) == (False, "run_sensitivity_check", [COORDINATE], False)
+
+
+def test_run_start_names_the_dependencies_a_broken_baseline_cannot_resolve(repo_gradle):
+    leave_unresolved(repo_gradle)
+    git(repo_gradle, "commit", "-qam", "depend on a library the build cannot resolve")
+    plan = write_plan(repo_gradle, NEW_TEST_PLAN)
+    assert run_cli(repo_gradle, "plan", "register", plan)["ok"]
+    reply = run_cli(repo_gradle, "run", "start", "--plan", plan)
+    defects = [p["defect"] for p in reply["result"].get("projects", [])]
+    assert (
+        reply["result"].get("reason"),
+        [ln.strip() for d in defects for ln in d.splitlines() if "Could not" in ln],
+    ) == (
+        "baseline_unreadable",
+        [
+            "> Could not resolve all files for configuration ':debugUnitTestCompileClasspath'.",
+            f"> Could not resolve {COORDINATE}.",
+        ],
+    )
+
+
+def test_only_a_whole_line_group_name_version_is_a_coordinate(tmp_path):
+    err = (
+        "> Could not resolve all dependencies for configuration ':testRuntimeClasspath'.\n"
+        "   > Could not resolve com.example:lib:1.0:sources.\n"
+        "   > Could not resolve com.example:other:2.0. Retrying\n"
+        "BUILD FAILED in 1s\n"
+    )
+    adapter = make_adapter(tmp_path)
+    with patch.object(type(adapter), "_run_suite", return_value=(1, "", err)):
+        verdict = adapter.run(PASS, target_only=True)
+    assert (verdict.target_outcome, verdict.unresolved_dependencies) == (
+        "dependency_unresolved",
+        [],
+    )
+
+
+def test_unresolved_dependencies_takes_each_coordinate_once_across_verdicts():
+    verdicts = [
+        Verdict(project="a", adapter="gradle", unresolved_dependencies=["g:x:1", "g:y:2"]),
+        Verdict(project="b", adapter="gradle"),
+        Verdict(project="c", adapter="gradle", unresolved_dependencies=["g:y:2", "g:z:3"]),
+    ]
+    assert unresolved_dependencies(verdicts) == ["g:x:1", "g:y:2", "g:z:3"]
+
+
+def test_the_resolve_blocker_reply_names_the_target_its_coordinates_and_the_build_message(
+    repo_gradle,
+):
+    plan = write_plan(repo_gradle, NEW_TEST_PLAN)
+    assert run_cli(repo_gradle, "plan", "register", plan)["ok"]
+    assert run_cli(repo_gradle, "run", "start", "--plan", plan)["ok"]
+    write_new_test(repo_gradle, "fail")
+    leave_unresolved(repo_gradle)
+    reply = run_cli(repo_gradle, "advance")
+    detail = reply["next_action"]["detail"]
+    target = "android::com.example.NewTest/usesLib"
+    assert detail.startswith(f"{target} did not run: its build could not resolve {COORDINATE}.")
+    assert "`tdd blocker --kind tooling" in detail
+    assert "Could not resolve all files for configuration" in reply["result"]["failure"]
