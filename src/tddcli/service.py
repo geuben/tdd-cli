@@ -692,8 +692,12 @@ class Service:
             if run["ended_at"] is not None and run["outcome"] != "blocked":
                 return _refusal("run_ended", f"run {run_id} already ended {run['outcome']}")
             # A stale claim is released by `abandon_run`, not obeyed; a live one means an
-            # advance is mid-flight.
-            claim = ledger.active_advance_claim(run["worktree_path"])
+            # advance is mid-flight. Judged by age alone: every claim here was taken in a
+            # guest, whose pid means nothing on the host, even when the hostnames match.
+            claim = ledger_mod.judged_claim(
+                ledger.advance_claim_row(run["worktree_path"]),
+                lambda _host, _pid, started: ledger_mod.claim_is_old(started),
+            )
             if claim is not None and not claim["stale"]:
                 return _refusal(
                     "advance_in_flight",
