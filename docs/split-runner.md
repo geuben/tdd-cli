@@ -297,7 +297,8 @@ else the admin socket answers. Give it a bind socket:
   orchestrator's account. One owned by the service account is refused for every other
   account. `--socket` does not skip the config.
 - **A binding belongs to the source, not to a run.** A run abandoned after its source was
-  rebound for the next run is stamped with the binding in force when it is abandoned.
+  rebound for the next run is stamped with the binding in force when it is abandoned,
+  except an abandon from the operate socket, which records no binding at all.
 
 ### Forwarding the socket into the guest
 
@@ -354,7 +355,7 @@ them, which is no worse than a forged test report on a single machine.
 **Executor identity is set on the host.** A guest's `[executor]` table is guest root's to
 edit, so it is a claim. When the operator binds an executor to a source, the service
 records that model with `executor_source: "operator"` on every run the source starts or
-abandons, whatever the guest sent. With no binding, a guest that says `operator` is
+abandons, whatever the guest sent, except an abandon from the operate socket. With no binding, a guest that says `operator` is
 recorded as `claimed`. `tdd ledger unbind <source>` clears a binding, so the source's next
 runs record the guest's claim again; `bind` refuses an empty or blank executor with
 `reason: "bad_executor"`.
@@ -446,6 +447,71 @@ agent cannot; `TDD_CORE_BUDGET` is never read in a guest. A `core_budget` that i
 positive integer is refused. Only a runner with `ledger_socket` reads it: a runner that
 keeps its own ledger splits its own cores as before. `tdd fleet` still shows the host's
 split.
+
+### An operate socket that abandons runs
+
+A run left active by a session that died holds its worktree: every later `tdd run start`
+there is refused until the run ends. `tdd run abandon` must be run from that worktree, and
+the admin socket is the service account's alone, so an operator's dashboard can do neither.
+Give it an operate socket: the report socket's reads, plus one write, `abandon`.
+
+    [service]
+    admin_socket   = "/run/tdd-cli/admin.sock"
+    operate_socket = "/var/lib/tdd-cli/operate/operate.sock"
+
+With no `operate_socket` there is no operate socket, and nothing changes. It must not be
+the path of `admin_socket`, `report_socket` or `bind_socket`: the service refuses that
+config, because a listener replaces any socket at its path. The report socket stays
+read-only: holding it never gives the power to end runs.
+
+- It answers `metrics`, `fleet` and `log` as the report socket does, opening every ledger
+  read-only, and `abandon`. Every other request, `ping` included, is refused with
+  `method_not_allowed`.
+- It is mode 660, as the report socket is. Keep it to one account the same way: a directory
+  of its own that only the service account and that account can traverse, with an
+  inherited ACL for the account:
+
+      install -d -o tdd-ledger -g tdd-ledger -m 700 /var/lib/tdd-cli/operate
+      setfacl -m u:dashboard:rx,d:u:dashboard:rw /var/lib/tdd-cli/operate
+
+  The account a request names is the caller's claim, recorded as given: the socket's mode
+  and its directory are the access control.
+- No `tdd ledger` verb uses it. A client speaks the wire itself.
+
+An abandon names the repository's slug (as `log` does, and as every `fleet` row carries
+it), the source, the run id, why, and who asks. Run ids are per repository, so the slug is
+needed. Every field is a keyword; positional `args` are ignored:
+
+    {"method": "abandon", "kwargs": {"repo": <slug>, "source": <name>, "run_id": <id>, "reason": <why>, "account": <who>}}
+
+It answers `{"ok": true, "result": {"run_id": <id>, "source": <name>, "outcome":
+"abandoned"}}`, or refuses with `{"ok": false, "refusal": <code>, "error": ...}` and writes
+nothing:
+
+- `reason_required`: no `reason`, or one that is not text or is blank;
+- `account_required`: the same, for `account`;
+- `unknown_source`: no source of that name. A source that was removed is unknown: to
+  abandon its leftover runs, add the source again first;
+- `unknown_repo`: no ledger with that slug on this host;
+- `run_not_found`: the id is not an integer, no run has it, or the run is another
+  source's. All three read the same, so ids cannot be probed;
+- `run_ended`: the run already ended, and not `blocked`. A blocked run is abandoned;
+- `advance_in_flight`: the source holds an advance claim on the run's worktree younger than
+  60 minutes. The error names the claim's pid: `an advance is in flight (pid <pid>); stop
+  it first`. An older claim is stale, and is released with the run's other claims. The
+  claim is judged by its age alone: it was taken in a guest, and a guest's pid means
+  nothing on the host, even when the guest shares the host's hostname.
+
+There is no `worktree_exists` check, as `tdd run abandon --run` has. That check keeps one
+agent from ending another agent's live run from a different worktree; this caller is an
+operator on the host, not an agent.
+
+The abandonment is recorded as `tdd run abandon` records one, with `abandoned.by` in
+`metrics` reading `{account: <as given>, executor: "unknown", executor_source:
+"operate_socket"}`. The source's binding is not applied: the bound model did not end the
+run. Only the run's own source's claims at its worktree are released, never another
+guest's at the same path. After it, the guest's writes to the run are refused
+`run_closed` (except `tdd note`), and a new run can start at the worktree.
 
 ### Existing ledgers
 

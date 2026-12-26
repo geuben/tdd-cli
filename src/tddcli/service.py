@@ -6,7 +6,8 @@ guest root could rewrite it. So the runner keeps none, and reads and writes the 
 through a socket the host forwards into the guest.
 
 The service listens on one socket per source, plus an admin socket for the operator,
-and optionally a report socket that answers the operator's reads and nothing else.
+and optionally a report socket that answers the operator's reads and nothing else, and
+an operate socket that answers those reads and `abandon`, for an operator's dashboard.
 A connection's source is the listener it arrived on, never anything the client sends:
 the protocol has no source field at all.
 """
@@ -40,8 +41,8 @@ CONFIG_ENV = "TDD_LEDGER_SERVICE_CONFIG"
 SOURCES_FILE = "sources.json"
 
 #: The admin socket is the service account's alone; a guest's is shared with the group
-#: the operator forwards it through, and so is the report socket, which the operator
-#: keeps to one account with an ACL on its directory.
+#: the operator forwards it through, and so are the report and operate sockets, which the
+#: operator keeps to one account each with an ACL on their directories.
 ADMIN_MODE = 0o600
 GUEST_MODE = 0o660
 #: The bind socket is shared with the group the operator gives its orchestrator.

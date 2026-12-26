@@ -19,6 +19,19 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   with no GREEN run, and a sweep that reaches the project downstream of an artifact still run
   it. A value that is not a boolean is refused when `tdd.toml` is loaded.
   `in_close_sweep = false` is unchanged.
+- **An operate socket that abandons a run, for an operator's dashboard** (#337).
+  `[service] operate_socket` adds a fourth socket to `tdd ledger serve`. It answers
+  `metrics`, `fleet` and `log` as the report socket does, read-only, plus
+  `abandon {repo, source, run_id, reason, account}`, and refuses everything else with
+  `method_not_allowed`. It is mode 660, and must not share a path with the admin, report or
+  bind socket. An abandon answers `{run_id, source, outcome: "abandoned"}` or refuses with
+  `reason_required`, `account_required`, `unknown_source`, `unknown_repo`,
+  `run_not_found`, `run_ended` or `advance_in_flight` (an advance claim younger than 60
+  minutes, judged by age, never by a guest's pid). It records the account as given, with
+  `executor: "unknown"` and `executor_source: "operate_socket"`, and releases the source's
+  claims at the run's worktree, so a new run can start there. The report socket is
+  unchanged and still writes nothing. Only the host's `tdd ledger serve` needs this
+  release; guests need nothing new.
 
 ### Fixed
 
