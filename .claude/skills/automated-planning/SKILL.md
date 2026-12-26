@@ -174,6 +174,7 @@ Stop. Do not create a branch, a plan file or a PR.
    ```sh
    git push -u origin plan/issue-$0
    gh pr create --base main --head plan/issue-$0 \
+     --reviewer geuben --assignee geuben \
      --title "plan: <name> (#N)" --body-file <file>
    ```
 
