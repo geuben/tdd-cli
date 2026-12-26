@@ -672,9 +672,20 @@ class Service:
             return _refusal("reason_required", "abandon needs a reason: say why the run ends")
         if not _given(account):
             return _refusal("account_required", "abandon needs the account that asks for it")
-        repo, source, run_id = fields["repo"], fields["source"], fields["run_id"]
+        repo, source, run_id = fields.get("repo"), fields.get("source"), fields.get("run_id")
+        if not isinstance(source, str) or source not in self.executors:
+            return _refusal("unknown_source", f"no source named {source!r}")
+        # The type first: `host_files(None)` is every repository's file.
+        if not isinstance(repo, str) or repo not in self.host_files(repo):
+            return _refusal("unknown_repo", f"no ledger for {repo!r} on this host")
         ledger = ledger_mod.Ledger(Path(repo), path=self.host_files(repo)[repo], source=source)
         try:
+            # A missing run and another source's are refused alike, so ids cannot be
+            # probed; `Ledger.run` would find run 1 by `True` and run 2 by "2".
+            known = type(run_id) is int and ledger.run_source(run_id) == source
+            if not known:
+                return _refusal("run_not_found", f"no run {run_id!r} of {source} in {repo}")
+            assert isinstance(run_id, int)
             # The service knows the channel, not the model; `account` says who asked. A
             # source's binding is not applied: the bound model did not end the run.
             ledger.abandon_run(
