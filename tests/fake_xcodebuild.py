@@ -11,6 +11,7 @@ exits 65.
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 import time
@@ -19,7 +20,9 @@ from pathlib import Path
 CASE = re.compile(r"^case:\s*(?P<class_>\w+)/(?P<method>\w+)\s*=\s*(?P<status>pass|fail)\s*$")
 BUILD_ERROR = re.compile(r"^error:\s*(?P<message>.+)$")
 
-SUITE_SECONDS = 0.2
+#: How long a suite run takes. Zero unless a test that reads suite time asks for one:
+#: every other xctest test would only wait on it.
+SUITE_SECONDS = float(os.environ.get("FAKE_XCODEBUILD_SUITE_SECONDS", "0"))
 
 
 def _cases(root: Path) -> list[tuple[str, str, str]]:

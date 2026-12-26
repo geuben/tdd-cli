@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-import shutil
+
+import pytest
 
 from conftest import run_cli, run_cli_text, write_plan
 from tddcli import gitutil
@@ -175,26 +176,34 @@ CASES = {
 }
 
 
-def test_green_without_implementation_fires_only_when_every_staged_path_is_a_test(repo, tmp_path):
-    seen = {}
-    for name, case in CASES.items():
-        copy = tmp_path / name
-        shutil.copytree(repo, copy, symlinks=True)
-        scratch = tmp_path / f"{name}-scratch"
-        scratch.mkdir()
-        run_id, green = case(copy, scratch)
-        details = Ledger(gitutil.repo_identity(copy)).event_details(
-            run_id, "green_without_implementation"
-        )
-        seen[name] = (green["next_action"]["verb"], [json.loads(d) for d in details])
-    assert seen == {
-        "tests_only": ("refactor_or_advance", [[EXPECTED]]),
-        "tests_and_implementation": ("refactor_or_advance", []),
-        "stub_filled": ("refactor_or_advance", []),
-        "implementation": ("refactor_or_advance", []),
-        "ancillary_only": ("refactor_or_advance", []),
-        "nothing_staged": ("refactor_or_advance", []),
-    }
+#: What each case's GREEN records as `green_without_implementation`: only a staged set
+#: of nothing but test files is flagged.
+FLAGGED = {
+    "tests_only": [[EXPECTED]],
+    "tests_and_implementation": [],
+    "stub_filled": [],
+    "implementation": [],
+    "ancillary_only": [],
+    "nothing_staged": [],
+}
+
+
+# One test per case, not a loop: each case drives a whole run, and xdist can only spread
+# separate tests across workers.
+@pytest.mark.parametrize("name", CASES)
+def test_green_without_implementation_fires_only_when_every_staged_path_is_a_test(
+    repo, tmp_path, name
+):
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    run_id, green = CASES[name](repo, scratch)
+    details = Ledger(gitutil.repo_identity(repo)).event_details(
+        run_id, "green_without_implementation"
+    )
+    assert (green["next_action"]["verb"], [json.loads(d) for d in details]) == (
+        "refactor_or_advance",
+        FLAGGED[name],
+    )
 
 
 def test_a_green_of_only_test_files_asks_for_a_note(repo, tmp_path):

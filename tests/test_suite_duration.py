@@ -90,7 +90,8 @@ def _adapter(root, toml, name):
     return adapters.build(project, root)
 
 
-def test_metrics_counts_an_xctest_projects_suite_time(repo_xctest):
+def test_metrics_counts_an_xctest_projects_suite_time(repo_xctest, monkeypatch):
+    monkeypatch.setenv("FAKE_XCODEBUILD_SUITE_SECONDS", "0.2")
     plan = write_plan(repo_xctest, PLAN)
     assert run_cli(repo_xctest, "plan", "register", plan)["ok"]
     assert run_cli(repo_xctest, "run", "start", "--plan", plan)["ok"]
