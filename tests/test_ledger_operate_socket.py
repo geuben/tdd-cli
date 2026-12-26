@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -108,3 +109,7 @@ def test_the_operate_socket_reads_ledgers_it_cannot_write(operate_service):
         True,
         True,
     ]
+
+
+def test_the_operate_socket_is_mode_660(operate_service):
+    assert stat.S_IMODE(operate_service.operate.stat().st_mode) == 0o660
