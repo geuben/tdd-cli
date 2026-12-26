@@ -111,6 +111,10 @@ def load_config(path: Path | None = None) -> ServiceConfig:
         raise ServiceConfigError(f"{path}: [service] bind_socket must not be admin_socket")
     if report and bind_socket and Path(report) == Path(bind_socket):
         raise ServiceConfigError(f"{path}: [service] report_socket must not be bind_socket")
+    if operate:
+        for key in ("admin_socket", "report_socket", "bind_socket"):
+            if section.get(key) and Path(operate) == Path(section[key]):
+                raise ServiceConfigError(f"{path}: [service] operate_socket must not be {key}")
     if bind_socket:
         try:
             grp.getgrnam(section["bind_group"])
