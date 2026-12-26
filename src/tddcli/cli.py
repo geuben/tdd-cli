@@ -2482,6 +2482,9 @@ def main(argv: list[str] | None = None) -> int:
         )
     except wire.LedgerRefused as exc:
         envelope = failure(exc.error, reason="ledger_refused", refusal=exc.refusal)
+    except wire.LedgerError as exc:
+        # The service answered, and could not carry the request out: not a hang-up.
+        envelope = failure(str(exc), reason="ledger_error")
     except wire.LedgerUnreachable as exc:
         # Fail closed: a guest whose ledger service is gone refuses the verb, and never
         # falls back to a ledger of its own.

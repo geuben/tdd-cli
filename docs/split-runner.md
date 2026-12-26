@@ -423,6 +423,13 @@ A client that speaks the wire itself sends one JSON line per request, and reads 
     {"method": "fleet"}
     {"method": "log", "args": [<slug>, <run id>]}
 
+An answer is `{"ok": true, "result": ...}`. A refusal is `{"ok": false, "refusal": <code>,
+"error": ...}`. A request the service cannot carry out, such as one whose arguments do not
+fit the method, is `{"ok": false, "error": "<method>: <why>"}`, and the connection stays
+open. The admin and bind sockets answer the same way, and `tdd ledger` reports that last
+kind with `reason: "ledger_error"`. Only a service that is down, or a connection that
+drops, reads as `ledger_unreachable`.
+
 **Worker leases are the host's.** A socket-mode runner takes each suite's worker lease
 from the service, which splits the host's cores across every guest's running suites. A
 lease ends when its connection closes, which is also what a dead VM does, and one older

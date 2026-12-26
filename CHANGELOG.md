@@ -20,6 +20,16 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   it. A value that is not a boolean is refused when `tdd.toml` is loaded.
   `in_close_sweep = false` is unchanged.
 
+### Fixed
+
+- **The admin, bind and report sockets answer a request they cannot carry out** (#338). A
+  request whose arguments did not fit the method, or one whose method raised (`tdd ledger
+  import` of a file that is not a ledger), made the service print a traceback and close
+  the connection, so the client read `ledger_unreachable`. These sockets now answer
+  `{"ok": false, "error": "<method>: <why>"}` and keep the connection open, as a guest's
+  socket already did. `wire` raises that answer as `LedgerError`, a `RuntimeError`, and
+  `tdd` reports it with `reason: "ledger_error"`, on the host and in a guest.
+
 ## [0.20.0] - 2026-12-04
 
 ### Added

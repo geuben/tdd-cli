@@ -33,6 +33,11 @@ class LedgerRefused(RuntimeError):
         self.error = error
 
 
+class LedgerError(RuntimeError):
+    """The ledger service answered, but could not carry out the request: a request whose
+    arguments do not fit the method, or a method that raised. The connection stays open."""
+
+
 class Row:
     """A ledger row received over the wire: `row["col"]`, `row[i]`, `keys()`, `dict(row)`."""
 
@@ -128,7 +133,7 @@ class Connection:
         if not reply.get("ok") and reply.get("refusal"):
             raise LedgerRefused(reply["refusal"], reply.get("error") or reply["refusal"])
         if not reply.get("ok"):
-            raise RuntimeError(reply.get("error") or f"the ledger service refused {method}")
+            raise LedgerError(reply.get("error") or f"the ledger service refused {method}")
         return decode(reply.get("result"))
 
     def close(self) -> None:
