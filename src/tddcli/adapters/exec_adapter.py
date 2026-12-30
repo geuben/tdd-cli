@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import os
 import shlex
-import time
 from pathlib import Path
 
 from .base import (
@@ -142,7 +141,6 @@ class ExecAdapter(Adapter):
     def run(self, target: str | None = None, *, target_only: bool = False) -> Verdict:
         verdict = Verdict(project=self.project.name, adapter=self.name, target=target)
         env = self._suite_env(None)
-        started = time.monotonic()
 
         for path in self._test_files():
             rel = str(path.relative_to(self.root))
@@ -160,6 +158,8 @@ class ExecAdapter(Adapter):
                 continue
 
             code, out, err = self._run_suite(self._cmd_for(rel), env)
+            # Command time only, as `_run_suite` measures it: a lease wait is not suite time.
+            verdict.duration_ms += self.last_suite_ms
             combined = (out + "\n" + err).strip()
 
             if code == 0:
@@ -179,5 +179,4 @@ class ExecAdapter(Adapter):
                     verdict.target_failure = detail.detail
                     verdict.target_evidence = detail.message
 
-        verdict.duration_ms = int((time.monotonic() - started) * 1000)
         return verdict
