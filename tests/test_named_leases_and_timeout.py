@@ -10,15 +10,18 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
+from pathlib import Path
 
 import pytest
 
+from tddcli import adapters
 from tddcli import config as config_mod
 from tddcli import leases
 from tddcli.adapters import base as adapters_base
 from tddcli.adapters.pytest_adapter import PytestAdapter
-from tddcli.config import Project
+from tddcli.config import Override, Project
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -158,6 +161,32 @@ def recorded_calls(monkeypatch):
     return calls
 
 
+@pytest.fixture
+def suite_limits(lease_dir, monkeypatch):
+    """Each suite command's (timeout, named leases held, worker lease held), in call order.
+    Writes an empty pytest report where one is asked for, and prints an empty vitest one, so
+    a whole run reaches every suite."""
+    seen: list = []
+
+    def stub(command, cwd, timeout=1800, extra_env=None, label=None):
+        held = sorted(p.name for p in lease_dir.glob("named-*.lock"))
+        seen.append((timeout, held, "TDD_WORKERS" in (extra_env or {})))
+        report = re.search(r"--json-report-file=(\S+)", command)
+        if report:
+            Path(report.group(1)).write_text('{"tests": [], "duration": 0}')
+        return 0, '{"testResults": []}', ""
+
+    monkeypatch.setattr(adapters_base, "run_command", stub)
+    return seen
+
+
+def _built(tmp_path, toml, name):
+    (tmp_path / "tdd.toml").write_text(toml)
+    project = config_mod.load(tmp_path).project(name)
+    (tmp_path / project.root).mkdir(parents=True, exist_ok=True)
+    return adapters.build(project, tmp_path)
+
+
 def _make_adapter(tmp_path, timeout=None, lease=None):
     project = Project(
         name="native-ios",
@@ -210,6 +239,39 @@ def test_project_without_lease_does_not_create_named_lock(lease_dir, recorded_ca
     adapter._run_suite("pytest")
     named_locks = list(lease_dir.glob("named-*.lock")) if lease_dir.exists() else []
     assert named_locks == []
+
+
+# ---------------------------------------------------------------------------
+# override and exec suites honour timeout and lease (#351)
+# ---------------------------------------------------------------------------
+
+
+def test_run_suite_takes_its_limits_from_the_owning_override(suite_limits, tmp_path):
+    (tmp_path / "b").mkdir(exist_ok=True)
+    limited = Override("e2e/", "pytest e2e", timeout=900, lease="staging-db")
+    cases = [
+        (7200, "device-ios", limited),
+        (7200, "device-ios", Override("e2e/", "pytest e2e")),
+        (None, None, limited),
+        (None, None, None),
+    ]
+    for timeout, lease, override in cases:
+        project = Project(
+            name="b",
+            root="b",
+            adapter="pytest",
+            test_paths=["tests/"],
+            test_command="pytest",
+            timeout=timeout,
+            lease=lease,
+        )
+        PytestAdapter(project, tmp_path)._run_suite("pytest", override=override)
+    assert suite_limits == [
+        (900, ["named-staging-db.lock"], True),
+        (7200, ["named-device-ios.lock"], True),
+        (900, ["named-staging-db.lock"], True),
+        (1800, [], True),
+    ]
 
 
 # ---------------------------------------------------------------------------
