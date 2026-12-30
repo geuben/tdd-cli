@@ -301,6 +301,35 @@ def test_a_pytest_override_suite_runs_under_its_own_limits_on_every_path(suite_l
     }
 
 
+VITEST_OVERRIDE_TOML = """
+[project.frontend]
+root         = "frontend"
+adapter      = "vitest"
+test_paths   = ["**/*.test.ts"]
+test_command = "npx vitest run"
+timeout      = 7200
+
+[[project.frontend.override]]
+pattern         = "e2e/"
+test_command    = "npx vitest run --config e2e.config.ts"
+collect_command = "npx vitest list --config e2e.config.ts"
+lease           = "staging-db"
+timeout         = 900
+"""
+
+
+def test_a_vitest_override_suite_runs_under_its_own_limits_on_every_path(suite_limits, tmp_path):
+    adapter = _built(tmp_path, VITEST_OVERRIDE_TOML, "frontend")
+    adapter.run(None)
+    whole = list(suite_limits)
+    suite_limits.clear()
+    adapter.run("frontend::e2e/x.test.ts > adds", target_only=True)
+    assert {"whole run": whole, "target-only": suite_limits} == {
+        "whole run": [(7200, [], True), (900, ["named-staging-db.lock"], True)],
+        "target-only": [(900, ["named-staging-db.lock"], True)],
+    }
+
+
 # ---------------------------------------------------------------------------
 # Config parsing — lease and timeout on Project and Override
 # ---------------------------------------------------------------------------
