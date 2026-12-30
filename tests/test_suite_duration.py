@@ -48,6 +48,15 @@ test_paths = ["tests/"]
 lease      = "kernel-suite"
 """
 
+EXEC_TOML = """\
+[project.checks]
+root         = "checks"
+adapter      = "exec"
+test_paths   = ["scripts/"]
+test_command = "sh {file}"
+lease        = "checks-device"
+"""
+
 PASSING = (
     "Test Case '-[AppTests.SmokeTests testSmoke]' started.\n"
     "Test Case '-[AppTests.SmokeTests testSmoke]' passed (0.001 seconds).\n"
@@ -131,3 +140,14 @@ def test_every_clock_timed_adapter_leaves_lease_waits_out(tmp_path, monkeypatch)
     found = {name: adapter.run().duration_ms for name, adapter in timed.items()}
 
     assert found == {"gradle": 1500, "cargo": 1500, "xctest": 1500}
+
+
+def test_an_exec_run_leaves_lease_waits_out(tmp_path, monkeypatch):
+    adapter = _adapter(tmp_path, EXEC_TOML, "checks")
+    scripts = tmp_path / "checks" / "scripts"
+    scripts.mkdir()
+    (scripts / "a.sh").write_text("exit 0\n")
+    (scripts / "b.sh").write_text("exit 0\n")
+    _stub_suite(monkeypatch, [(0, "", ""), (0, "", "")])
+
+    assert adapter.run().duration_ms == 3000
