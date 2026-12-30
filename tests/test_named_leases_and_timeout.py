@@ -273,6 +273,34 @@ def test_run_suite_takes_its_limits_from_the_owning_override(suite_limits, tmp_p
     ]
 
 
+PYTEST_OVERRIDE_TOML = """
+[project.backend]
+root         = "backend"
+adapter      = "pytest"
+test_paths   = ["tests/"]
+test_command = "pytest tests"
+timeout      = 7200
+
+[[project.backend.override]]
+pattern      = "e2e/"
+test_command = "pytest e2e"
+lease        = "staging-db"
+timeout      = 900
+"""
+
+
+def test_a_pytest_override_suite_runs_under_its_own_limits_on_every_path(suite_limits, tmp_path):
+    adapter = _built(tmp_path, PYTEST_OVERRIDE_TOML, "backend")
+    adapter.run(None)
+    whole = list(suite_limits)
+    suite_limits.clear()
+    adapter.run("backend::e2e/test_x.py::test_a", target_only=True)
+    assert {"whole run": whole, "target-only": suite_limits} == {
+        "whole run": [(7200, [], True), (900, ["named-staging-db.lock"], True)],
+        "target-only": [(900, ["named-staging-db.lock"], True)],
+    }
+
+
 # ---------------------------------------------------------------------------
 # Config parsing — lease and timeout on Project and Override
 # ---------------------------------------------------------------------------
