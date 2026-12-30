@@ -16,9 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from tddcli import adapters
+from tddcli import adapters, leases
 from tddcli import config as config_mod
-from tddcli import leases
 from tddcli.adapters import base as adapters_base
 from tddcli.adapters.pytest_adapter import PytestAdapter
 from tddcli.config import Override, Project
