@@ -43,7 +43,7 @@ cycles:
     title: "a vitest run records each suite's longest command under its owner"
     test: "tests/test_suite_duration.py::test_a_vitest_run_records_each_suite_s_longest_command"
     files: ["src/tddcli/adapters/vitest_adapter.py"]
-    commit_red: "test: pin vitest's per-suite command times"
+    commit_pin: "test: pin vitest's per-suite command times"
     commit_refactor: "refactor: tidy vitest suite timing"
   - n: 6
     project: tddcli
