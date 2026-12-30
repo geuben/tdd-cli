@@ -330,6 +330,27 @@ def test_a_vitest_override_suite_runs_under_its_own_limits_on_every_path(suite_l
     }
 
 
+EXEC_TOML = """
+[project.checks]
+root         = "checks"
+adapter      = "exec"
+test_paths   = ["scripts/"]
+test_command = "sh {file}"
+lease        = "device"
+timeout      = 900
+"""
+
+
+def test_each_exec_script_runs_under_the_project_s_suite_limits(suite_limits, tmp_path):
+    adapter = _built(tmp_path, EXEC_TOML, "checks")
+    scripts = tmp_path / "checks" / "scripts"
+    scripts.mkdir()
+    (scripts / "a.sh").write_text("exit 0\n")
+    (scripts / "b.sh").write_text("exit 0\n")
+    adapter.run(None)
+    assert suite_limits == [(900, ["named-device.lock"], True)] * 2
+
+
 # ---------------------------------------------------------------------------
 # Config parsing — lease and timeout on Project and Override
 # ---------------------------------------------------------------------------
