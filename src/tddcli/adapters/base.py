@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import actor, leases
+from ..config import Override
 from ..envelope import heartbeat
 
 NOT_FOUND = "not_found"
@@ -227,15 +228,17 @@ class Adapter:
     def _test_cmd(self) -> str:
         raise NotImplementedError
 
-    def _suite_invocations(self) -> list[tuple[str, dict[str, str] | None]]:
+    def _suite_invocations(self) -> list[tuple[str, dict[str, str] | None, Override | None]]:
         """The default suite plus one invocation per declared override (R7.13).
 
         Runs and collection union these results, so a test reachable only under an
         alternate runner config is still observed — without widening the default
-        config, which is exactly the workaround that breaks CI.
+        config, which is exactly the workaround that breaks CI. Each is
+        `(command, env, owner)`, owner being the suite's override or None for the
+        default, so the suite runs under its owner's `timeout` and `lease`.
         """
-        return [(self._test_cmd(), self._suite_env(None))] + [
-            (ov.test_command, self._suite_env(ov)) for ov in self.project.overrides
+        return [(self._test_cmd(), self._suite_env(None), None)] + [
+            (ov.test_command, self._suite_env(ov), ov) for ov in self.project.overrides
         ]
 
     def _suite_env(self, override) -> dict[str, str] | None:

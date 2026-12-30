@@ -151,7 +151,7 @@ class VitestAdapter(Adapter):
         fullName, so the name is escaped and anchored: unanchored, `adds (1+1)` also
         runs `adds (1+1) twice`."""
         if not (target_only and target is not None):
-            return [(f"{base} --reporter=json", env) for base, env in self._suite_invocations()]
+            return [(f"{base} --reporter=json", env) for base, env, _ in self._suite_invocations()]
         file, _, name = self.strip(self.normalise_id(target)).partition(" > ")
         override = self.project.override_for(file)
         base = override.test_command if override else self._test_cmd()
