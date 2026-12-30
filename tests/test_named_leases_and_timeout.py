@@ -351,6 +351,23 @@ def test_each_exec_script_runs_under_the_project_s_suite_limits(suite_limits, tm
     assert suite_limits == [(900, ["named-device.lock"], True)] * 2
 
 
+def test_an_explicit_timeout_beats_the_owning_override_s(suite_limits, tmp_path):
+    adapter = _make_adapter(tmp_path, timeout=7200)
+    adapter._run_suite("pytest", timeout=300, override=Override("e2e/", "pytest e2e", timeout=900))
+    assert [limits[0] for limits in suite_limits] == [300]
+
+
+def test_each_exec_script_runs_with_the_project_s_env(recorded_calls, lease_dir, tmp_path):
+    adapter = _built(
+        tmp_path, EXEC_TOML + 'env          = { API_URL = "http://localhost:1" }\n', "checks"
+    )
+    scripts = tmp_path / "checks" / "scripts"
+    scripts.mkdir()
+    (scripts / "a.sh").write_text("exit 0\n")
+    adapter.run(None)
+    assert [call["extra_env"]["API_URL"] for call in recorded_calls] == ["http://localhost:1"]
+
+
 # ---------------------------------------------------------------------------
 # Config parsing — lease and timeout on Project and Override
 # ---------------------------------------------------------------------------
