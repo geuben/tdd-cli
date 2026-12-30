@@ -82,7 +82,7 @@ def test_vitest_run_matches_separator_only_target(tmp_path):
         + '{"fullName": "someHelper formats a value", "status": "passed", "failureMessages": []}'
         + "]}]}"
     )
-    adapter._run_suite = lambda cmd, env=None, timeout=None: (0, canned_json, "")
+    adapter._run_suite = lambda cmd, env=None, timeout=None, override=None: (0, canned_json, "")
 
     # The collected id is "frontend::a.test.ts > someHelper formats a value"
     # The declared target uses ' > ' between describe and name — should still match
@@ -113,7 +113,7 @@ def test_vitest_run_attaches_failure_message_for_separator_only_target(tmp_path)
         + ' "failureMessages": ["Expected 1 to equal 2"]}'
         + "]}]}"
     )
-    adapter._run_suite = lambda cmd, env=None, timeout=None: (0, canned_json, "")
+    adapter._run_suite = lambda cmd, env=None, timeout=None, override=None: (0, canned_json, "")
 
     verdict = adapter.run("frontend::a.test.ts > someHelper > formats a value")
     assert verdict.target_outcome == FAILED

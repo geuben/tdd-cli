@@ -18,6 +18,7 @@ import shlex
 from pathlib import Path
 
 from .. import actor
+from ..config import Override
 from .base import (
     FAILED,
     NOT_COLLECTED,
@@ -145,13 +146,17 @@ class VitestAdapter(Adapter):
 
     def _run_invocations(
         self, target: str | None, target_only: bool
-    ) -> list[tuple[str, dict[str, str] | None]]:
+    ) -> list[tuple[str, dict[str, str] | None, Override | None]]:
         """Every suite, or — for a target-only run (R9.1a) — the owning suite filtered to
         the target's file and its name. `-t` is an unanchored regex over the space-joined
         fullName, so the name is escaped and anchored: unanchored, `adds (1+1)` also
-        runs `adds (1+1) twice`."""
+        runs `adds (1+1) twice`. Each carries its owning override, whose `timeout` and
+        `lease` the run takes."""
         if not (target_only and target is not None):
-            return [(f"{base} --reporter=json", env) for base, env, _ in self._suite_invocations()]
+            return [
+                (f"{base} --reporter=json", env, owner)
+                for base, env, owner in self._suite_invocations()
+            ]
         file, _, name = self.strip(self.normalise_id(target)).partition(" > ")
         override = self.project.override_for(file)
         base = override.test_command if override else self._test_cmd()
@@ -160,10 +165,13 @@ class VitestAdapter(Adapter):
             (
                 f"{base} --reporter=json {shlex.quote(file)} -t {shlex.quote(pattern)}",
                 self._suite_env(override),
+                override,
             )
         ]
 
-    def _suite_report(self, cmd: str, extra_env: dict[str, str] | None) -> tuple[dict | None, str]:
+    def _suite_report(
+        self, cmd: str, extra_env: dict[str, str] | None, owner: Override | None
+    ) -> tuple[dict | None, str]:
         # The report directory belongs to whoever runs the suite, so it is made, read
         # and removed through the actor: in split mode that is the agent, not us. A
         # fresh directory per invocation keeps one suite from reading another's report.
@@ -171,7 +179,9 @@ class VitestAdapter(Adapter):
         try:
             report_path = tmp / "report.json"
             _, out, err = self._run_suite(
-                f"{cmd} --outputFile.json={shlex.quote(str(report_path))}", extra_env
+                f"{cmd} --outputFile.json={shlex.quote(str(report_path))}",
+                extra_env,
+                override=owner,
             )
             # vitest 5 writes the report only to the file; a runner or wrapper that
             # prints it on stdout instead leaves the file missing or empty.
@@ -191,8 +201,8 @@ class VitestAdapter(Adapter):
         # report a target living in that suite as `not_found`.
         suites: list[dict] = []
         suite_ids: list[set[str]] = []
-        for cmd, extra_env in self._run_invocations(target, target_only):
-            report, error = self._suite_report(cmd, extra_env)
+        for cmd, extra_env, owner in self._run_invocations(target, target_only):
+            report, error = self._suite_report(cmd, extra_env, owner)
             if report is None:
                 verdict.error = error
                 return verdict

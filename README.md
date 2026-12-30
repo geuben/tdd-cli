@@ -145,7 +145,10 @@ Collection and suite runs union the default suite with every override suite, so 
 target a test only the alternate config reaches. Patterns match paths relative to the
 project root with `test_paths` semantics, and override files classify as tests without
 being repeated in `test_paths`. `env` values may reference `${VAR}`, expanded from the
-environment at invocation. For pytest, `collect_command` is optional (`--collect-only`
+environment at invocation. An override may also declare `lease` and `timeout`. Each
+replaces the project's for that override's suite runs, and one the override does not
+declare falls back to the project's. Collection takes neither. For pytest,
+`collect_command` is optional (`--collect-only`
 composes with the run command); a vitest override must declare one — `vitest list` knows
 nothing of the override config, and the mismatch is refused at `tdd run start`, not
 mid-cycle. For the whole-suite listing tdd appends `--json` to each vitest collect command

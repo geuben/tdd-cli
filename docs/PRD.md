@@ -403,7 +403,9 @@ Requirements:
   which breaks the suite CI runs and pollutes target adoption (R8.9) with the other suite's
   tests. Override patterns classify their files as tests (R7.4) without being repeated in
   `test_paths`; first declared match wins; `env` values may reference `${VAR}`, expanded at
-  invocation. A suite that produces no report fails the run loudly — a silent gap would
+  invocation. An override may also declare `lease` and `timeout`. Each replaces the project's
+  for that override's suite runs, and one the override does not declare falls back to the
+  project's. Collection takes neither. A suite that produces no report fails the run loudly — a silent gap would
   resolve a target in that suite as `not_found`.
 - **R7.14** `tdd plan paths` resolves every test id declared in a plan's `test:` and
   `modifies_tests:` fields to a repository-relative file path, without starting a run. For
