@@ -565,6 +565,10 @@ adapter    = "cargo"
 test_paths = ["tests/"]
 ```
 
+The `exec` adapter runs each script that matches `test_paths` as its own suite invocation,
+under the project's `timeout` (default 1800 s) and `lease`, with a worker lease (`{workers}`
+and `TDD_WORKERS`) as for every other adapter.
+
 Third-party adapters register under the
 `tddcli.adapters` entry-point group:
 

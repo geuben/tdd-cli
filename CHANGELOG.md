@@ -6,6 +6,13 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Override `timeout` and `lease`, and exec projects' `timeout` and `lease`, are applied**
+  (#351). An override's `timeout` and `lease` replace the project's for that override's pytest
+  or vitest suite. Each exec script runs under the project's `timeout`, its named `lease` and a
+  worker lease, and an exec run's duration no longer counts lease waits.
+
 ## [0.21.0] - 2026-12-26
 
 ### Added

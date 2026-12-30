@@ -29,7 +29,6 @@ from .base import (
     GateResult,
     Verdict,
     clip_failure,
-    run_command,
 )
 
 
@@ -160,9 +159,7 @@ class ExecAdapter(Adapter):
                     verdict.target_failure = f"{rel}: not executable and no test_command configured"
                 continue
 
-            code, out, err = run_command(
-                self._cmd_for(rel), self.root, extra_env=env, label="suite"
-            )
+            code, out, err = self._run_suite(self._cmd_for(rel), env)
             combined = (out + "\n" + err).strip()
 
             if code == 0:
