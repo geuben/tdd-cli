@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.21.1] - 2026-12-31
+
 ### Fixed
 
 - **Override `timeout` and `lease`, and exec projects' `timeout` and `lease`, are applied**
