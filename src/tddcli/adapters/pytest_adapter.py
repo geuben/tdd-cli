@@ -17,6 +17,7 @@ import shlex
 from pathlib import Path
 
 from .. import actor
+from ..config import Override
 from .base import (
     FAILED,
     NOT_COLLECTED,
@@ -125,7 +126,7 @@ class PytestAdapter(Adapter):
         return self.project.collect_command or self._base_cmd()
 
     def _suite_report(
-        self, base_cmd: str, extra_env: dict[str, str] | None
+        self, base_cmd: str, extra_env: dict[str, str] | None, owner: Override | None
     ) -> tuple[dict | None, str]:
         # The report directory belongs to whoever runs the suite, so it is made, read
         # and removed through the actor: in split mode that is the agent, not us.
@@ -137,7 +138,7 @@ class PytestAdapter(Adapter):
             # `collectors` is omitted when nothing fails to collect, and present with
             # the failing entry when something does, which is when it is consulted.
             cmd = f"{base_cmd} --json-report --json-report-file={shlex.quote(str(report_path))}"
-            code, out, err = self._run_suite(cmd, extra_env)
+            code, out, err = self._run_suite(cmd, extra_env, override=owner)
             report = actor.current().read_text(report_path)
             if report is None:
                 return None, (
@@ -150,16 +151,18 @@ class PytestAdapter(Adapter):
 
     def _run_invocations(
         self, target: str | None, target_only: bool
-    ) -> list[tuple[str, dict[str, str] | None]]:
+    ) -> list[tuple[str, dict[str, str] | None, Override | None]]:
         """Every suite, or — for a target-only run (R9.1a) — the owning suite's collect
         command with the node id appended. Not `test_command`: one scoped to a path
         (`pytest tests/`) runs that whole path however many node ids follow it, while
-        the collect command is the one the registry already hands a path (R10.3)."""
+        the collect command is the one the registry already hands a path (R10.3).
+        Each carries its owning override, whose `timeout` and `lease` the run takes."""
         if not (target_only and target is not None):
             return self._suite_invocations()
         native = self.strip(target)
-        base, env = self._collect_cmd_for(native.split("::", 1)[0])
-        return [(f"{base} {shlex.quote(native)}", env)]
+        file = native.split("::", 1)[0]
+        base, env = self._collect_cmd_for(file)
+        return [(f"{base} {shlex.quote(native)}", env, self.project.override_for(file))]
 
     def run(self, target: str | None = None, *, target_only: bool = False) -> Verdict:
         verdict = Verdict(project=self.project.name, adapter=self.name, target=target)
@@ -170,8 +173,8 @@ class PytestAdapter(Adapter):
         tests: list[dict] = []
         collectors: list[dict] = []
         suite_ids: list[set[str]] = []
-        for base_cmd, extra_env in self._run_invocations(target, target_only):
-            report, error = self._suite_report(base_cmd, extra_env)
+        for base_cmd, extra_env, owner in self._run_invocations(target, target_only):
+            report, error = self._suite_report(base_cmd, extra_env, owner)
             if report is None:
                 verdict.error = error
                 verdict.target_evidence = self._evidence_line(error)

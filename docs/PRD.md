@@ -164,7 +164,7 @@ One execution of one project's test suite. **Never overwritten; append-only.**
 | `other_failures` | after baseline subtraction (§9.2) |
 | `others_observed` | `1` when the run could see failures outside the target; `0` for a target-only run (R9.1a), whose `other_failures` is `[]` because nothing else ran, not because nothing else failed |
 | `lint_outcome`, `typecheck_outcome` | per §9.4 |
-| `duration_ms`, `started_at` | `duration_ms`: how long the suite ran, as the runner reports it (pytest, vitest) or as the command's wall time (cargo, exec, gradle, xctest). Time spent waiting for a `lease` is not counted, so it compares with `timeout` (#265) |
+| `duration_ms`, `started_at` | `duration_ms`: how long the suite ran, as the runner reports it (pytest, vitest) or as the command's wall time (cargo, gradle, xctest), summed over its scripts' commands for exec. Time spent waiting for a `lease` is not counted, so it compares with `timeout` (#265) |
 
 Invocation count per cycle is `COUNT(*)`, segmented by phase — never a stored counter.
 
@@ -403,7 +403,9 @@ Requirements:
   which breaks the suite CI runs and pollutes target adoption (R8.9) with the other suite's
   tests. Override patterns classify their files as tests (R7.4) without being repeated in
   `test_paths`; first declared match wins; `env` values may reference `${VAR}`, expanded at
-  invocation. A suite that produces no report fails the run loudly — a silent gap would
+  invocation. An override may also declare `lease` and `timeout`. Each replaces the project's
+  for that override's suite runs, and one the override does not declare falls back to the
+  project's. Collection takes neither. A suite that produces no report fails the run loudly — a silent gap would
   resolve a target in that suite as `not_found`.
 - **R7.14** `tdd plan paths` resolves every test id declared in a plan's `test:` and
   `modifies_tests:` fields to a repository-relative file path, without starting a run. For

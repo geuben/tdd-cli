@@ -112,7 +112,7 @@ def _vitest(tmp_path, extra=""):
 def _captured_vitest_run(adapter, target, target_only=True):
     seen = []
 
-    def capture(cmd, env=None, timeout=None):
+    def capture(cmd, env=None, timeout=None, override=None):
         seen.append((re.sub(r"--outputFile\.json=\S+", "--outputFile.json=<tmp>", cmd), env))
         return (0, '{"testResults": []}', "")
 

@@ -10,15 +10,17 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
+from pathlib import Path
 
 import pytest
 
+from tddcli import adapters, leases
 from tddcli import config as config_mod
-from tddcli import leases
 from tddcli.adapters import base as adapters_base
 from tddcli.adapters.pytest_adapter import PytestAdapter
-from tddcli.config import Project
+from tddcli.config import Override, Project
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -158,6 +160,32 @@ def recorded_calls(monkeypatch):
     return calls
 
 
+@pytest.fixture
+def suite_limits(lease_dir, monkeypatch):
+    """Each suite command's (timeout, named leases held, worker lease held), in call order.
+    Writes an empty pytest report where one is asked for, and prints an empty vitest one, so
+    a whole run reaches every suite."""
+    seen: list = []
+
+    def stub(command, cwd, timeout=1800, extra_env=None, label=None):
+        held = sorted(p.name for p in lease_dir.glob("named-*.lock"))
+        seen.append((timeout, held, "TDD_WORKERS" in (extra_env or {})))
+        report = re.search(r"--json-report-file=(\S+)", command)
+        if report:
+            Path(report.group(1)).write_text('{"tests": [], "duration": 0}')
+        return 0, '{"testResults": []}', ""
+
+    monkeypatch.setattr(adapters_base, "run_command", stub)
+    return seen
+
+
+def _built(tmp_path, toml, name):
+    (tmp_path / "tdd.toml").write_text(toml)
+    project = config_mod.load(tmp_path).project(name)
+    (tmp_path / project.root).mkdir(parents=True, exist_ok=True)
+    return adapters.build(project, tmp_path)
+
+
 def _make_adapter(tmp_path, timeout=None, lease=None):
     project = Project(
         name="native-ios",
@@ -210,6 +238,134 @@ def test_project_without_lease_does_not_create_named_lock(lease_dir, recorded_ca
     adapter._run_suite("pytest")
     named_locks = list(lease_dir.glob("named-*.lock")) if lease_dir.exists() else []
     assert named_locks == []
+
+
+# ---------------------------------------------------------------------------
+# override and exec suites honour timeout and lease (#351)
+# ---------------------------------------------------------------------------
+
+
+def test_run_suite_takes_its_limits_from_the_owning_override(suite_limits, tmp_path):
+    (tmp_path / "b").mkdir(exist_ok=True)
+    limited = Override("e2e/", "pytest e2e", timeout=900, lease="staging-db")
+    cases = [
+        (7200, "device-ios", limited),
+        (7200, "device-ios", Override("e2e/", "pytest e2e")),
+        (None, None, limited),
+        (None, None, None),
+    ]
+    for timeout, lease, override in cases:
+        project = Project(
+            name="b",
+            root="b",
+            adapter="pytest",
+            test_paths=["tests/"],
+            test_command="pytest",
+            timeout=timeout,
+            lease=lease,
+        )
+        PytestAdapter(project, tmp_path)._run_suite("pytest", override=override)
+    assert suite_limits == [
+        (900, ["named-staging-db.lock"], True),
+        (7200, ["named-device-ios.lock"], True),
+        (900, ["named-staging-db.lock"], True),
+        (1800, [], True),
+    ]
+
+
+PYTEST_OVERRIDE_TOML = """
+[project.backend]
+root         = "backend"
+adapter      = "pytest"
+test_paths   = ["tests/"]
+test_command = "pytest tests"
+timeout      = 7200
+
+[[project.backend.override]]
+pattern      = "e2e/"
+test_command = "pytest e2e"
+lease        = "staging-db"
+timeout      = 900
+"""
+
+
+def test_a_pytest_override_suite_runs_under_its_own_limits_on_every_path(suite_limits, tmp_path):
+    adapter = _built(tmp_path, PYTEST_OVERRIDE_TOML, "backend")
+    adapter.run(None)
+    whole = list(suite_limits)
+    suite_limits.clear()
+    adapter.run("backend::e2e/test_x.py::test_a", target_only=True)
+    assert {"whole run": whole, "target-only": suite_limits} == {
+        "whole run": [(7200, [], True), (900, ["named-staging-db.lock"], True)],
+        "target-only": [(900, ["named-staging-db.lock"], True)],
+    }
+
+
+VITEST_OVERRIDE_TOML = """
+[project.frontend]
+root         = "frontend"
+adapter      = "vitest"
+test_paths   = ["**/*.test.ts"]
+test_command = "npx vitest run"
+timeout      = 7200
+
+[[project.frontend.override]]
+pattern         = "e2e/"
+test_command    = "npx vitest run --config e2e.config.ts"
+collect_command = "npx vitest list --config e2e.config.ts"
+lease           = "staging-db"
+timeout         = 900
+"""
+
+
+def test_a_vitest_override_suite_runs_under_its_own_limits_on_every_path(suite_limits, tmp_path):
+    adapter = _built(tmp_path, VITEST_OVERRIDE_TOML, "frontend")
+    adapter.run(None)
+    whole = list(suite_limits)
+    suite_limits.clear()
+    adapter.run("frontend::e2e/x.test.ts > adds", target_only=True)
+    assert {"whole run": whole, "target-only": suite_limits} == {
+        "whole run": [(7200, [], True), (900, ["named-staging-db.lock"], True)],
+        "target-only": [(900, ["named-staging-db.lock"], True)],
+    }
+
+
+EXEC_TOML = """
+[project.checks]
+root         = "checks"
+adapter      = "exec"
+test_paths   = ["scripts/"]
+test_command = "sh {file}"
+lease        = "device"
+timeout      = 900
+"""
+
+
+def test_each_exec_script_runs_under_the_project_s_suite_limits(suite_limits, tmp_path):
+    adapter = _built(tmp_path, EXEC_TOML, "checks")
+    scripts = tmp_path / "checks" / "scripts"
+    scripts.mkdir()
+    (scripts / "a.sh").write_text("exit 0\n")
+    (scripts / "b.sh").write_text("exit 0\n")
+    adapter.run(None)
+    assert suite_limits == [(900, ["named-device.lock"], True)] * 2
+
+
+def test_an_explicit_timeout_beats_the_owning_override_s(suite_limits, tmp_path):
+    adapter = _make_adapter(tmp_path, timeout=7200)
+    adapter._run_suite("pytest", timeout=300, override=Override("e2e/", "pytest e2e", timeout=900))
+    assert [limits[0] for limits in suite_limits] == [300]
+
+
+def test_each_exec_script_runs_with_the_project_s_env(recorded_calls, lease_dir, tmp_path):
+    adapter = _built(
+        tmp_path, EXEC_TOML + 'env          = { API_URL = "http://localhost:1" }\n', "checks"
+    )
+    scripts = tmp_path / "checks" / "scripts"
+    scripts.mkdir()
+    (scripts / "a.sh").write_text("exit 0\n")
+    adapter.run(None)
+    assert [call["extra_env"]["API_URL"] for call in recorded_calls] == ["http://localhost:1"]
 
 
 # ---------------------------------------------------------------------------

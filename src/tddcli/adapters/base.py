@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import actor, leases
+from ..config import Override
 from ..envelope import heartbeat
 
 NOT_FOUND = "not_found"
@@ -178,6 +179,7 @@ class Adapter:
         command: str,
         extra_env: dict[str, str] | None = None,
         timeout: int | None = None,
+        override=None,
     ) -> tuple[int, str, str]:
         """Run the suite under a machine-wide worker lease.
 
@@ -192,8 +194,13 @@ class Adapter:
         first (outer context), so only one instance of that suite runs machine-
         wide at a time. When `timeout` is given it overrides the project-level
         and default values.
+
+        `override` is the suite's owning override (None means the default suite).
+        Its `timeout` and `lease` each replace the project's, and one it leaves
+        unset falls back to the project's, as `_suite_env` layers `env`.
         """
-        effective_timeout = timeout or self.project.timeout or 1800
+        owned_timeout = override.timeout if override else None
+        effective_timeout = timeout or owned_timeout or self.project.timeout or 1800
 
         def _run(workers: int) -> tuple[int, str, str]:
             # Timed inside the leases on purpose: a lease wait is not suite time, and
@@ -209,7 +216,7 @@ class Adapter:
             self.last_suite_ms = int((time.monotonic() - started) * 1000)
             return result
 
-        lease_name = getattr(self.project, "lease", None)
+        lease_name = (override.lease if override else None) or getattr(self.project, "lease", None)
         if lease_name:
             with leases.named_lease(lease_name):
                 with leases.worker_lease() as workers:
@@ -221,15 +228,17 @@ class Adapter:
     def _test_cmd(self) -> str:
         raise NotImplementedError
 
-    def _suite_invocations(self) -> list[tuple[str, dict[str, str] | None]]:
+    def _suite_invocations(self) -> list[tuple[str, dict[str, str] | None, Override | None]]:
         """The default suite plus one invocation per declared override (R7.13).
 
         Runs and collection union these results, so a test reachable only under an
         alternate runner config is still observed — without widening the default
-        config, which is exactly the workaround that breaks CI.
+        config, which is exactly the workaround that breaks CI. Each is
+        `(command, env, owner)`, owner being the suite's override or None for the
+        default, so the suite runs under its owner's `timeout` and `lease`.
         """
-        return [(self._test_cmd(), self._suite_env(None))] + [
-            (ov.test_command, self._suite_env(ov)) for ov in self.project.overrides
+        return [(self._test_cmd(), self._suite_env(None), None)] + [
+            (ov.test_command, self._suite_env(ov), ov) for ov in self.project.overrides
         ]
 
     def _suite_env(self, override) -> dict[str, str] | None:
