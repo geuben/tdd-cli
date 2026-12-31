@@ -6,6 +6,14 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **`tdd run start` names why it refuses an unregistered plan** (#267). The refusal now carries
+  `result.reason: "plan_not_registered"`. The Execution template in
+  `examples/skills/tdd-handoff/SKILL.md` runs `tdd plan register <plan>` before `tdd run start`:
+  the ledger is per user and per repository, so an executor's clone rarely holds the planner's
+  contract, and registering the same committed blob again reuses it.
+
 ## [0.21.1] - 2026-12-31
 
 ### Fixed
