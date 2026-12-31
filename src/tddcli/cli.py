@@ -959,7 +959,10 @@ def cmd_run_start(args) -> Envelope:
     rel = str(Path(args.plan))
     contract_row = ledger.latest_contract(rel)
     if contract_row is None:
-        return failure(f"{rel} is not registered; run `tdd plan register {rel}` first")
+        return failure(
+            f"{rel} is not registered; run `tdd plan register {rel}` first",
+            reason="plan_not_registered",
+        )
 
     delivered = ledger.delivered_run(rel)
     if delivered is not None:

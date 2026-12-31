@@ -13,7 +13,8 @@ implementation code.
 
 This is the planning-side counterpart to the driving skill in
 `examples/skills/tdd-drive/`. The hardener runs `tdd plan register`; the executor runs
-`tdd doctor` and `tdd run start`. Never start a run on the executor's behalf: executor
+`tdd doctor`, `tdd plan register` again and `tdd run start`. Never start a run on the
+executor's behalf: executor
 identity is recorded from the session that runs `run start`, so a hardener-started run
 attributes the work to the wrong agent.
 
@@ -461,6 +462,7 @@ session; a run started by anyone else attributes this work to the wrong agent.
 
     git checkout -b <task-name>                 # first, before anything else
     tdd doctor                                  # must report healthy: true
+    tdd plan register <plan-path>               # into your clone's ledger; "reused": true if already there
     tdd run start --plan <plan-path>            # captures baselines, opens cycle 1
 
 If the branch already exists, do not force-checkout and do not pick another name: check it out
@@ -492,11 +494,15 @@ ask" this template contains — the branch-collision clause — does not violate
 rule: it fires *before* `tdd run start`, outside the loop `next_action` governs, as
 does the PR after `terminal`. Neither is a reason to interrupt the loop itself.
 
-**Who runs what.** The *hardener* runs `tdd plan register`; the *executor* runs
-`tdd doctor` and `tdd run start`. Never register on the executor's behalf mid-run, and
-never start a run on theirs: executor identity comes from the session that runs
-`run start`, so a human-started or hardener-started run records the wrong model and
-silently poisons every model-comparison metric the ledger exists to produce.
+**Who runs what.** The *hardener* runs `tdd plan register` as the validation gate; the
+*executor* runs `tdd doctor`, `tdd plan register` again and `tdd run start`. The ledger is
+per user and per repository, and the executor's is rarely the hardener's, so `run start`
+there refuses a plan its own ledger has never registered (`reason: "plan_not_registered"`).
+Registering the same committed blob again reuses the contract. Never register on the
+executor's behalf mid-run, and never start a run on theirs: executor identity comes from
+the session that runs `run start`, so a human-started or hardener-started run records the
+wrong model and silently poisons every model-comparison metric the ledger exists to
+produce.
 
 ## 18. Done-criteria
 
@@ -523,8 +529,9 @@ wrong, and audit tooling only reads one location.
 
 - **Contract registered**: paste the `tdd plan register` result — cycle count and kind
   breakdown — and confirm it matches intent
-- **Execution section present**, instructing the executor to run `tdd doctor` and
-  `tdd run start` itself, with this plan's annotation keys and blocker kinds named
+- **Execution section present**, instructing the executor to run `tdd doctor`,
+  `tdd plan register` and `tdd run start` itself, with this plan's annotation keys and
+  blocker kinds named
 - **Branch and PR bracketed**: the Execution section opens with
   `git checkout -b <task-name>` (stop-if-exists) and the done-criteria close with
   committing the friction log and opening the PR
