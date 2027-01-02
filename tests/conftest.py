@@ -6,6 +6,7 @@ import os
 import pwd
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -70,6 +71,16 @@ def _single_user_mode(tmp_path, monkeypatch):
     from tddcli import actor
 
     actor.install(actor.LocalActor())
+
+
+@pytest.fixture(autouse=True)
+def _restored_signal_handlers():
+    """`main` installs SIGTERM and SIGHUP handlers and the suite drives it in-process,
+    so each test would otherwise leave them behind for the next one (issue 277)."""
+    saved = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGHUP)}
+    yield
+    for sig, handler in saved.items():
+        signal.signal(sig, handler)
 
 
 ABSENT = object()

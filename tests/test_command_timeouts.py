@@ -12,6 +12,7 @@ import sys
 import time
 from pathlib import Path
 
+from conftest import run_cli
 from tddcli.actor import LocalActor, SudoActor
 
 PY = sys.executable
@@ -179,3 +180,22 @@ def test_the_split_runner_kills_a_timed_out_group_as_the_agent(tmp_path, sudo_sh
         2,
         'agent-x -- /bin/sh -c kill -s KILL -- "-$1" sh <pgid>',
     )
+
+
+def test_sigterm_and_sighup_stop_tdd_through_system_exit(repo):
+    run_cli(repo, "status")
+    codes = {}
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        handler = signal.getsignal(sig)
+        code = None
+        if callable(handler):
+            try:
+                handler(sig, None)
+            except SystemExit as exc:
+                code = exc.code
+        codes[sig.name] = code
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    run_cli(repo, "status")
+    kept = signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+
+    assert (codes, kept) == ({"SIGTERM": 143, "SIGHUP": 129}, True)
