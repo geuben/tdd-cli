@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -56,14 +57,19 @@ class LocalActor:
         timeout: int | None = None,
         input: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            list(argv),
-            cwd=None if cwd is None else str(cwd),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            input=input,
-            env=self._env(env),
+        if timeout is None:
+            # No session of its own: a `git commit` whose hook or signing agent prompts on
+            # `/dev/tty` needs the caller's controlling terminal.
+            return subprocess.run(
+                list(argv),
+                cwd=None if cwd is None else str(cwd),
+                capture_output=True,
+                text=True,
+                input=input,
+                env=self._env(env),
+            )
+        return self._run_timed(
+            list(argv), shlex.join(argv), shell=False, cwd=cwd, env=env, timeout=timeout, input=input
         )
 
     def run_shell(
@@ -126,15 +132,18 @@ class LocalActor:
 
     def _stop(self, proc: subprocess.Popen[str]) -> None:
         """Kill the command's group, then drain what it wrote, bounded."""
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
+        self._kill_group(proc.pid)
         try:
             proc.communicate(timeout=_DRAIN_S)
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
+
+    def _kill_group(self, pgid: int) -> None:
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
 
     def relay(self, argv: Sequence[str], *, input: str) -> subprocess.CompletedProcess[str]:
         """Run a command whose answer is ours to pass on: stdout is captured so the
@@ -206,6 +215,12 @@ class SudoActor(LocalActor):
 
     def run_shell(self, command, *, cwd, env=None, timeout=None):
         return self.run_argv(["/bin/sh", "-c", command], cwd=cwd, env=env, timeout=timeout)
+
+    def _kill_group(self, pgid: int) -> None:
+        """The runner's uid cannot signal the agent's processes, so the kill goes through
+        sudo as the agent; then the runner kills `sudo` itself, whose real uid is its own."""
+        self.run_argv(["/bin/sh", "-c", 'kill -s KILL -- "-$1"', "sh", str(pgid)])
+        super()._kill_group(pgid)
 
     def provenance(self) -> str:
         """The sudo hop is where a PATH or environment difference comes from (issue 184)."""
