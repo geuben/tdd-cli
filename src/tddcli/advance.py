@@ -831,7 +831,7 @@ def _reference_paths_blocked(engine: Engine, cycle, touched: list[str]) -> Envel
 def timed_out(engine: Engine, cycle, exc: actor.CommandTimeout) -> Envelope:
     """A command hung and was stopped (issue 277): record it, and leave the phase where
     it was. No invocation is written: it would carry a target outcome nobody observed."""
-    fresh = engine.ledger.cycle(cycle["id"])
+    fresh = engine.ledger.cycle(cycle["id"]) or cycle
     fields = {**exc.fields(), "phase": fresh["phase"]}
     reason = "suite_timeout"
     engine.ledger.event(engine.run["id"], cycle["id"], reason, json.dumps(fields))
