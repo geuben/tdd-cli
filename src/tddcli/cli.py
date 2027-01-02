@@ -1249,7 +1249,14 @@ def cmd_run_start(args) -> Envelope:
             )
 
         engine = Engine(ledger, cfg, worktree, run)
-        artifact_outcome = engine.check_artifacts(None)
+        try:
+            artifact_outcome = engine.check_artifacts(None)
+        except actor.CommandTimeout as exc:
+            # The run row exists, so record the hang on it before ending it: a guest's
+            # write to an ended run is refused. Left active, it would wedge every retry.
+            ledger.event(run_id, None, exc.reason, json.dumps(exc.fields()))
+            ledger.end_run(run_id, "refused")
+            return failure(exc.message, reason=exc.reason, **exc.fields())
         if artifact_outcome.failed:
             f = artifact_outcome.failed[0]
             stderr_tail = (f.get("stderr") or "").strip()[-200:]
