@@ -505,3 +505,40 @@ def test_a_hung_gate_replies_command_timeout(repo, monkeypatch):
             }
         ],
     )
+
+
+def test_a_hung_artifact_hook_is_labelled_artifact(repo, tmp_path, monkeypatch):
+    stale = tmp_path / "stale"
+    forms = {
+        "check": 'check       = "true art-check"\n',
+        # With no `check`, `_artifact_stale` runs the regenerate hook itself.
+        "regenerate only": 'regenerate  = "true art-regen"\n',
+        "stale, then regenerate": f'check       = "test ! -f {stale}"\n'
+        'regenerate  = "true art-regen"\n',
+    }
+    copies = {name: _fresh(repo, tmp_path, f"copy-{n}") for n, name in enumerate(forms)}
+    got = {}
+    for name, form in forms.items():
+        copy = copies[name]
+        toml = copy / "tdd.toml"
+        toml.write_text(
+            toml.read_text() + "\n[artifact.spec]\n"
+            'path        = "backend/spec.json"\n'
+            'produced_by = "backend"\n' + form
+        )
+        git(copy, "commit", "-q", "-am", "config: an artifact")
+        _start(copy, REFACTOR)
+        stale.touch()
+        with monkeypatch.context() as m:
+            _hang_when(m, lambda c: "art-" in c)
+            out = _cli(copy, "advance")
+        stale.unlink()
+        r = out.get("result", {})
+        got[name] = (
+            r.get("reason"),
+            r.get("label"),
+            r.get("project"),
+            (out.get("next_action") or {}).get("verb"),
+        )
+
+    assert got == {name: ("command_timeout", "artifact", None, "fix_regression") for name in forms}
