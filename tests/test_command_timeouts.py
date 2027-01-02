@@ -6,6 +6,7 @@ import contextlib
 import os
 import signal
 import socket
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -130,3 +131,28 @@ def test_a_timed_out_command_leaves_nothing_it_started_running(tmp_path):
     # The grandchild's connection stands in for a build-service client: once the group
     # is killed, the peer reads EOF and can cancel its job.
     assert (gone, peer) == (True, b"")
+
+
+def test_an_interrupted_command_leaves_nothing_it_started_running(tmp_path, monkeypatch):
+    pidfile = tmp_path / "grandchild.pid"
+    real = subprocess.Popen.communicate
+
+    def interrupted(self, *args, **kwargs):
+        monkeypatch.setattr(subprocess.Popen, "communicate", real)  # the drain is real
+        _wait_for(pidfile)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(subprocess.Popen, "communicate", interrupted)
+    raised = None
+    try:
+        try:
+            LocalActor().run_shell(_grandchild(pidfile), cwd=tmp_path, timeout=30)
+        except KeyboardInterrupt:
+            raised = "KeyboardInterrupt"
+        pid = int(pidfile.read_text())
+        gone = _gone(pid)
+    finally:
+        _wait_for(pidfile)
+        _reap(int(pidfile.read_text()))
+
+    assert (raised, gone) == ("KeyboardInterrupt", True)
