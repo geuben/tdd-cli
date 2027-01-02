@@ -838,19 +838,26 @@ def _reference_paths_blocked(engine: Engine, cycle, touched: list[str]) -> Envel
     )
 
 
-def timed_out(engine: Engine, cycle, exc: actor.CommandTimeout) -> Envelope:
-    """A command hung and was stopped (issue 277): record it, and leave the phase where
-    it was. No invocation is written: it would carry a target outcome nobody observed."""
+def record_timeout(engine: Engine, cycle, exc: actor.CommandTimeout) -> tuple[dict, dict]:
+    """Record a command that hung and was stopped (issue 277) on the open cycle, and
+    return the re-read cycle and the reply's `result`. No invocation is written: it
+    would carry a target outcome nobody observed."""
     fresh = engine.ledger.cycle(cycle["id"]) or cycle
     fields = {**exc.fields(), "phase": fresh["phase"]}
     engine.ledger.event(engine.run["id"], cycle["id"], exc.reason, json.dumps(fields))
+    return fresh, {"reason": exc.reason, **fields}
+
+
+def timed_out(engine: Engine, cycle, exc: actor.CommandTimeout) -> Envelope:
+    """`advance`'s reply to a hung command: the phase stays where it was."""
+    fresh, result = record_timeout(engine, cycle, exc)
     return Envelope(
         ok=False,
         error=exc.message,
         run=engine.run_state(fresh),
-        result={"reason": exc.reason, **fields},
+        result=result,
         next_action=NextAction(
-            TIMEOUT_VERBS[fields["phase"]],
+            TIMEOUT_VERBS[fresh["phase"]],
             "The command hung and was stopped. The cause may be the code (an infinite loop"
             " or a deadlock in a test or in the implementation) or the environment (a hung"
             " worker, a queue). Fix the code and `tdd advance`, or run `tdd advance --retry`"

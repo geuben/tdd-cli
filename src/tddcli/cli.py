@@ -55,7 +55,7 @@ from .adapters.base import (
     unresolved_dependencies,
 )
 from .advance import advance as do_advance
-from .advance import timed_out, untouched_sentence
+from .advance import record_timeout, timed_out, untouched_sentence
 from .blocker_lint import BLOCKER_KINDS
 from .envelope import (
     ENVELOPE_VERSION,
@@ -1642,9 +1642,26 @@ def cmd_sensitivity(args) -> Envelope:
     projects = json.loads(cycle["projects"])
 
     if args.step == "check":
-        outcomes, _, verdicts, failure_text = engine.run_projects(
-            projects, targets, cycle, "SENSITIVITY", False, target_only=True
-        )
+        try:
+            outcomes, _, verdicts, failure_text = engine.run_projects(
+                projects, targets, cycle, "SENSITIVITY", False, target_only=True
+            )
+        except actor.CommandTimeout as exc:
+            # A hang is not a failing target, so it is no bite (#272): record the event
+            # and no mutation.
+            _, result = record_timeout(engine, cycle, exc)
+            return Envelope(
+                ok=False,
+                error=exc.message,
+                run={"id": run["id"], "cycle": cycle["ordinal"]},
+                result=result,
+                next_action=NextAction(
+                    Verb.RUN_SENSITIVITY_CHECK,
+                    "Nothing was recorded: a hang is not a failing target. Choose a mutation"
+                    " that makes the target fail, then `tdd sensitivity check` again, or"
+                    " restore with `tdd sensitivity end`.",
+                ),
+            )
         # A build that could not resolve the target's dependencies ran nothing (R8.6b, #322).
         if any(o == DEPENDENCY_UNRESOLVED for o in outcomes.values()):
             return Envelope(
