@@ -273,12 +273,13 @@ class XCTestAdapter(Adapter):
         produces no parseable output (triggering the per-file fallback).
         """
         env = self._suite_env(None)
-        code, out, err = run_command(
-            f"{self._test_cmd()} -enumerate-tests",
-            self.root,
-            extra_env=env,
-            label="collect",
-        )
+        with self._attributed():
+            code, out, err = run_command(
+                f"{self._test_cmd()} -enumerate-tests",
+                self.root,
+                extra_env=env,
+                label="collect",
+            )
         if code != 0:
             return None
         ids = {
