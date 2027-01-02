@@ -2542,6 +2542,9 @@ def main(argv: list[str] | None = None) -> int:
             " worktree readable by that user (`chmod -R go+rX` it, or share a group)",
             reason="worktree_unreadable",
         )
+    except actor.CommandTimeout as exc:
+        # A verb with no cycle to record it on (issue 277): refuse, and say what hung.
+        envelope = failure(exc.message, reason=exc.reason, **exc.fields())
     except wire.LedgerRefused as exc:
         envelope = failure(exc.error, reason="ledger_refused", refusal=exc.refusal)
     except wire.LedgerError as exc:
