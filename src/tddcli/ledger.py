@@ -245,6 +245,14 @@ CREATE TABLE IF NOT EXISTS failure_detail (
     detail TEXT NOT NULL
 );
 
+-- The longest command of each suite an invocation ran (#354). Written with the invocation.
+CREATE TABLE IF NOT EXISTS suite_time (
+    id INTEGER PRIMARY KEY,
+    invocation_id INTEGER NOT NULL REFERENCES invocation(id),
+    suite TEXT,                         -- NULL: the default suite; else the override's pattern
+    duration_ms INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS gate_result (
     id INTEGER PRIMARY KEY,
     run_id INTEGER NOT NULL REFERENCES run(id),
@@ -482,6 +490,7 @@ GUEST_READS = frozenset(
         "latest_close_sweeps",
         "latest_contract",
         "latest_run",
+        "max_suite_command_ms",
         "max_suite_duration_ms",
         "open_cycle",
         "open_sensitivity",
@@ -574,6 +583,7 @@ SOURCE_ROOTED = frozenset(
         "latest_blocked_run",
         "latest_contract",
         "latest_run",
+        "max_suite_command_ms",
         "max_suite_duration_ms",
         "previous_baseline",
         "register_contract",
@@ -884,6 +894,28 @@ class Ledger:
             (project, *extra),
         )
         return None if row is None or row["m"] is None else int(row["m"])
+
+    def max_suite_command_ms(self, project: str) -> list[tuple[str | None, int]]:
+        """The longest recorded command of each of `project`'s suites, as `(suite, ms)`.
+
+        `suite` is None for the default suite, else the override's pattern; the default
+        suite comes first, then the overrides by pattern. Targeted invocations count: their
+        command is bounded by the same timeout. Invocations recorded before #354 have no
+        suite rows, so they are not read.
+        """
+        scope = ""
+        extra: tuple[str, ...] = ()
+        if self.source is not None:
+            scope = " AND i.run_id NOT IN (SELECT id FROM run WHERE source != ?)"
+            extra = (self.source,)
+        rows = self.all(
+            "SELECT s.suite AS suite, MAX(s.duration_ms) AS m FROM suite_time s"
+            " JOIN invocation i ON i.id = s.invocation_id"
+            f" WHERE i.project = ?{scope}"
+            " GROUP BY s.suite ORDER BY s.suite IS NOT NULL, s.suite",
+            (project, *extra),
+        )
+        return [(r["suite"], int(r["m"])) for r in rows]
 
     def open_sensitivity(self, cycle_id: int) -> sqlite3.Row | None:
         return self.one(
@@ -1372,6 +1404,7 @@ class Ledger:
         retried: bool = False,
         tree_hash: str | None,
         failures: dict[str, dict] | None = None,
+        suite_ms: list | None = None,
     ) -> int:
         invocation_id = self.insert(
             "invocation",
@@ -1401,6 +1434,8 @@ class Ledger:
                 message=detail["message"],
                 detail=detail["detail"],
             )
+        for suite, ms in suite_ms or []:
+            self.insert("suite_time", invocation_id=invocation_id, suite=suite, duration_ms=ms)
         return invocation_id
 
     def invocation(self, invocation_id: int) -> sqlite3.Row | None:
