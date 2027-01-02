@@ -15,6 +15,10 @@ from pathlib import Path
 from conftest import run_cli
 from tddcli import actor, adapters
 from tddcli.actor import LocalActor, SudoActor
+from tddcli.adapters.exec_adapter import ExecAdapter
+from tddcli.adapters.pytest_adapter import PytestAdapter
+from tddcli.adapters.xctest_adapter import XCTestAdapter
+from tddcli.config import Project
 
 PY = sys.executable
 
@@ -218,3 +222,60 @@ def test_run_command_names_its_command_and_label_on_a_timeout(tmp_path, sudo_shi
         1,
         "gate",
     )
+
+
+def test_every_adapter_command_names_its_project_when_it_times_out(tmp_path, monkeypatch):
+    def hang(command, cwd, timeout=1800, extra_env=None, label=None):
+        raise actor.CommandTimeout(command, timeout, label=label)
+
+    # The exec adapter reaches `run_command` through `Adapter._run_suite` (#351), so
+    # it has no name of its own to patch.
+    for module in (adapters.base, adapters.pytest_adapter, adapters.xctest_adapter):
+        monkeypatch.setattr(module, "run_command", hang)
+    (tmp_path / "py" / "tests").mkdir(parents=True)
+    (tmp_path / "py" / "tests" / "test_a.py").write_text("def test_a():\n    pass\n")
+    (tmp_path / "ex" / "checks").mkdir(parents=True)
+    (tmp_path / "ex" / "checks" / "a.sh").write_text("exit 0\n")
+    (tmp_path / "xc").mkdir()
+    py = PytestAdapter(
+        Project(name="py", root="py", adapter="pytest", test_paths=["tests/"], lint=["ruff check"]),
+        tmp_path,
+    )
+    ex = ExecAdapter(
+        Project(
+            name="ex", root="ex", adapter="exec", test_paths=["checks/"], test_command="sh {file}"
+        ),
+        tmp_path,
+    )
+    xc = XCTestAdapter(
+        Project(
+            name="xc",
+            root="xc",
+            adapter="xctest",
+            test_paths=["Tests/"],
+            test_command="xcodebuild test -scheme A",
+        ),
+        tmp_path,
+    )
+    cases = {
+        "suite": lambda: py._run_suite("pytest"),
+        "gate": py.lint,
+        "collect": py.collect,
+        "exec suite": ex.run,
+        "xctest collect": xc.collect,
+    }
+    got = {}
+    for name, call in cases.items():
+        try:
+            call()
+            got[name] = "returned"
+        except actor.CommandTimeout as exc:
+            got[name] = exc.project
+
+    assert got == {
+        "suite": "py",
+        "gate": "py",
+        "collect": "py",
+        "exec suite": "ex",
+        "xctest collect": "xc",
+    }
