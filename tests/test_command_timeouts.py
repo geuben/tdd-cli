@@ -562,3 +562,21 @@ def test_a_hung_sensitivity_check_records_no_bite(repo, monkeypatch):
         len(ledger.event_details(run_id, "suite_timeout")),
         [row["mutation_diff"] for row in ledger.all("SELECT mutation_diff FROM sensitivity_check")],
     ) == (False, "suite_timeout", "AWAITING_TEST", "run_sensitivity_check", 1, [None])
+
+
+def test_a_hung_baseline_refuses_run_start(repo, monkeypatch):
+    # The baseline's suite command; collection's is `pytest --collect-only -q`.
+    _hang_when(monkeypatch, lambda c: "--json-report" in c)
+    out = _start(repo, STANDARD)
+    r = out.get("result", {})
+    ledger = Ledger(gitutil.repo_identity(repo))
+
+    assert (
+        out.get("ok"),
+        r.get("reason"),
+        r.get("project"),
+        r.get("label"),
+        r.get("timeout_s"),
+        out.get("next_action"),
+        len(ledger.all("SELECT id FROM run")),
+    ) == (False, "suite_timeout", "backend", "suite", 1800, None, 0)
