@@ -14,6 +14,16 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   the ledger is per user and per repository, so an executor's clone rarely holds the planner's
   contract, and registering the same committed blob again reuses it.
 
+### Fixed
+
+- **`tdd doctor`'s timeout check compares each suite command with the timeout that bounds it**
+  (#354). Each invocation records the longest command of each suite it ran. The check judges
+  the default suite by the project's `timeout`, and an override by its own `timeout`, else the
+  project's. It no longer fails a project whose suites each fit but whose summed run does not.
+  Invocations recorded before this release carry no suite times, so the check passes until a
+  run records some. Upgrade the ledger host with or before its guests: an older host refuses
+  the new `suite_ms` argument and the new `max_suite_command_ms` read.
+
 ## [0.21.1] - 2026-12-31
 
 ### Fixed

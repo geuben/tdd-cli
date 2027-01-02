@@ -877,9 +877,13 @@ class Ledger:
     def max_suite_duration_ms(self, project: str) -> int | None:
         """Maximum full-suite invocation duration for `project` across all known runs.
 
-        Returns None when no invocations exist yet (first run), so callers can
-        skip the timeout doctor check rather than emitting a false alarm.
-        Full-suite runs have `target_test IS NULL`.
+        This version does not read it: doctor's timeout check reads
+        `max_suite_command_ms` (#354). It is kept for guests on 0.21.0 and older, whose
+        doctor still calls it. Its value is summed over a run's suite commands, so it
+        does not compare with `timeout`, which bounds each command.
+
+        Returns None when no invocations exist yet. Full-suite runs have
+        `target_test IS NULL`.
         """
         # Excludes other sources' runs rather than joining on this one's, so that an
         # invocation is never dropped for want of a run row it can be joined to.
