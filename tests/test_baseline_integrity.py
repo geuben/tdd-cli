@@ -540,6 +540,44 @@ def test_reused_baseline_records_provenance_and_event(repo_three):
     assert _json.loads(event["detail"]) == sorted(["backend", "svc"])
 
 
+def test_reuse_baselines_holds_on_either_probe_path(repo_three, tmp_path):
+    """Issue #361 — the pool path neither read nor wrote the cache, so `--reuse-baselines`
+    was silently dropped whenever `--baseline-jobs` was 2 or more (R9.5e, R9.5f)."""
+    from tddcli.ledger import now as ledger_now
+
+    plan = write_plan(repo_three, THREE_PROJECT_PLAN)
+    seen = {}
+    for jobs in ("1", "2"):
+        r = shutil.copytree(repo_three, tmp_path / f"jobs{jobs}")
+        run_cli(r, "plan", "register", plan)
+        first = run_cli(
+            r, "run", "start", "--plan", plan, "--reuse-baselines", "--baseline-jobs", jobs
+        )
+        assert first["ok"], first
+        ledger = Ledger(gitutil.repo_identity(r))
+        ledger.db.execute(
+            "UPDATE run SET ended_at = ?, outcome = 'abandoned' WHERE ended_at IS NULL",
+            (ledger_now(),),
+        )
+        ledger.db.commit()
+        second = run_cli(
+            r, "run", "start", "--plan", plan, "--reuse-baselines", "--baseline-jobs", jobs
+        )
+        assert second["ok"], second
+        cached = ledger.all("SELECT project FROM baseline_cache")
+        sources = ledger.all(
+            "SELECT project, source FROM baseline WHERE run_id = ?", (second["run"]["id"],)
+        )
+        seen[jobs] = (
+            sorted(row["project"] for row in cached),
+            {row["project"]: row["source"] for row in sources},
+        )
+
+    assert seen == {
+        j: (["backend", "svc"], {"backend": "reused", "svc": "reused"}) for j in ("1", "2")
+    }
+
+
 def test_run_start_accepts_baseline_jobs_flag(repo):
     plan = write_plan(repo, PLAN)
     run_cli(repo, "plan", "register", plan)

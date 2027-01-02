@@ -14,6 +14,14 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   the ledger is per user and per repository, so an executor's clone rarely holds the planner's
   contract, and registering the same committed blob again reuses it.
 
+### Fixed
+
+- **`--reuse-baselines` is no longer dropped with `--baseline-jobs` 2 or more** (#361). The
+  parallel probe path neither read nor wrote the baseline cache, so every project was probed
+  fresh and recorded `source = 'probed'`, with nothing to say the flag had been ignored. The
+  cache is now read and written on the main thread on either path, and only the projects it
+  misses go to the pool.
+
 ## [0.21.1] - 2026-12-31
 
 ### Fixed
