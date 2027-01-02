@@ -199,3 +199,16 @@ def test_a_pytest_run_records_each_suite_s_longest_command(tmp_path, monkeypatch
     adapter.run()
 
     assert adapter.suite_command_ms == {None: 40000, "tests/contract/": 41000}
+
+
+def test_an_exec_run_records_its_longest_script_under_the_default_suite(tmp_path, monkeypatch):
+    adapter = _adapter(tmp_path, EXEC_TOML, "checks")
+    scripts = tmp_path / "checks" / "scripts"
+    scripts.mkdir(parents=True, exist_ok=True)
+    for name in ("a.sh", "b.sh"):
+        (scripts / name).write_text("exit 0\n")
+    _timed_suites(monkeypatch, [3.5, 2.0])
+
+    adapter.run()
+
+    assert adapter.suite_command_ms == {None: 3500}
