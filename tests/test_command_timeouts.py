@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -11,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-from tddcli.actor import LocalActor
+from tddcli.actor import LocalActor, SudoActor
 
 PY = sys.executable
 
@@ -156,3 +157,25 @@ def test_an_interrupted_command_leaves_nothing_it_started_running(tmp_path, monk
         _reap(int(pidfile.read_text()))
 
     assert (raised, gone) == ("KeyboardInterrupt", True)
+
+
+def test_the_split_runner_kills_a_timed_out_group_as_the_agent(tmp_path, sudo_shim):
+    pidfile = tmp_path / "grandchild.pid"
+    runner = SudoActor(sudo=str(sudo_shim.path), agent="agent-x", env=None)
+    caught = None
+    try:
+        try:
+            runner.run_shell(_grandchild(pidfile), cwd=tmp_path, timeout=1)
+        except Exception as exc:
+            caught = exc
+    finally:
+        _wait_for(pidfile)
+        _reap(int(pidfile.read_text()))
+    tails = [line.split(" -u ", 1)[1] for line in sudo_shim.lines()]
+
+    # The type pins run_argv's timeout path: SudoActor.run_shell goes through run_argv.
+    assert (type(caught).__name__, len(tails), re.sub(r"\d+$", "<pgid>", tails[-1])) == (
+        "CommandTimeout",
+        2,
+        'agent-x -- /bin/sh -c kill -s KILL -- "-$1" sh <pgid>',
+    )
