@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from conftest import run_cli
+from tddcli import actor, adapters
 from tddcli.actor import LocalActor, SudoActor
 
 PY = sys.executable
@@ -199,3 +200,21 @@ def test_sigterm_and_sighup_stop_tdd_through_system_exit(repo):
     kept = signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
 
     assert (codes, kept) == ({"SIGTERM": 143, "SIGHUP": 129}, True)
+
+
+def test_run_command_names_its_command_and_label_on_a_timeout(tmp_path, sudo_shim):
+    # Through SudoActor the actor's own `command` is the sudo argv, so this also proves
+    # run_command replaces it with the command it was given.
+    actor.install(SudoActor(sudo=str(sudo_shim.path), agent="agent-x", env=None))
+    caught = None
+    try:
+        adapters.base.run_command("sleep 30", tmp_path, timeout=1, label="gate")
+    except Exception as exc:
+        caught = exc
+
+    assert (type(caught).__name__, caught.command, caught.timeout_s, caught.label) == (
+        "CommandTimeout",
+        "sleep 30",
+        1,
+        "gate",
+    )
