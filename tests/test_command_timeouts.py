@@ -6,6 +6,7 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -23,6 +24,40 @@ from tddcli.config import Project
 from tddcli.ledger import Ledger
 
 PY = sys.executable
+
+STANDARD = """---
+cycles:
+  - n: 1
+    project: backend
+    title: "adding two numbers"
+    test: "tests/test_add.py::test_add"
+---
+
+# Plan
+"""
+
+PIN = """---
+cycles:
+  - n: 1
+    project: backend
+    pin_cycle: true
+    title: "adding two numbers"
+    test: "tests/test_add.py::test_add"
+---
+
+# Plan
+"""
+
+REFACTOR = """---
+cycles:
+  - n: 1
+    project: backend
+    refactor_cycle: true
+    title: "tidy"
+---
+
+# Plan
+"""
 
 HANG = """---
 cycles:
@@ -63,6 +98,25 @@ def _start(repo: Path, plan_text: str, *extra: str) -> dict:
     plan = write_plan(repo, plan_text)
     run_cli(repo, "plan", "register", plan)
     return _cli(repo, "run", "start", "--plan", plan, *extra)
+
+
+def _fresh(repo: Path, tmp_path: Path, name: str) -> Path:
+    """An independent copy of the repo, and so of its ledger, made before any run."""
+    copy = tmp_path / name
+    shutil.copytree(repo, copy, symlinks=True)
+    return copy
+
+
+def _hang_when(monkeypatch, predicate) -> None:
+    """Make a matching command "hang": it raises at once, as the actor does on timeout."""
+    original = actor.LocalActor.run_shell
+
+    def run_shell(self, command, *, cwd, env=None, timeout=None):
+        if predicate(command):
+            raise actor.CommandTimeout(command, timeout)
+        return original(self, command, cwd=cwd, env=env, timeout=timeout)
+
+    monkeypatch.setattr(actor.LocalActor, "run_shell", run_shell)
 
 
 def _wait_for(path: Path, within: float = 10) -> None:
@@ -362,4 +416,56 @@ def test_a_hung_red_run_replies_suite_timeout_and_records_it(repo):
             }
         ],
         "invocations": 0,
+    }
+
+
+def test_a_timeout_replies_the_phases_own_verb(repo, tmp_path, monkeypatch):
+    copies = {
+        phase: _fresh(repo, tmp_path, phase.lower())
+        for phase in ("AWAITING_TEST", "AWAITING_PIN", "AWAITING_IMPL", "AWAITING_REFACTOR")
+    }
+    armed = [False]
+    _hang_when(monkeypatch, lambda c: armed[0])
+    add_test = "backend/tests/test_add.py"
+
+    def timed(copy: Path) -> str | None:
+        armed[0] = True
+        try:
+            out = _cli(copy, "advance")
+        finally:
+            armed[0] = False
+        return (out.get("next_action") or {}).get("verb") or out.get("crash")
+
+    verbs = {}
+    copy = copies["AWAITING_TEST"]
+    _start(copy, STANDARD)
+    verbs["AWAITING_TEST"] = timed(copy)
+
+    copy = copies["AWAITING_PIN"]
+    _start(copy, PIN)
+    (copy / add_test).write_text("def test_add():\n    assert 1 + 2 == 3\n")
+    verbs["AWAITING_PIN"] = timed(copy)
+
+    copy = copies["AWAITING_IMPL"]
+    (copy / "backend/app/calc.py").write_text("def add(a, b):\n    return 0\n")
+    git(copy, "add", "-A")
+    git(copy, "commit", "-q", "-m", "app: add")
+    _start(copy, STANDARD)
+    (copy / add_test).write_text(
+        "from app.calc import add\n\n\ndef test_add():\n    assert add(1, 2) == 3\n"
+    )
+    _cli(copy, "advance")
+    (copy / "backend/app/calc.py").write_text("def add(a, b):\n    return a + b\n")
+    verbs["AWAITING_IMPL"] = timed(copy)
+
+    # A refactor cycle never takes the close sweep's skip, so its sweep runs the suite.
+    copy = copies["AWAITING_REFACTOR"]
+    _start(copy, REFACTOR)
+    verbs["AWAITING_REFACTOR"] = timed(copy)
+
+    assert verbs == {
+        "AWAITING_TEST": "write_test",
+        "AWAITING_PIN": "write_test",
+        "AWAITING_IMPL": "write_implementation",
+        "AWAITING_REFACTOR": "fix_regression",
     }
