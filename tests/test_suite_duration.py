@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import contextlib
+import re
 import time
+from pathlib import Path
 
 from conftest import run_cli, write_plan
 from tddcli import adapters, leases
@@ -99,6 +101,43 @@ def _adapter(root, toml, name):
     return adapters.build(project, root)
 
 
+PYTEST_OVERRIDE_TOML = """\
+[project.backend]
+root         = "backend"
+adapter      = "pytest"
+test_paths   = ["tests/"]
+test_command = "pytest tests"
+lease        = "backend-db"
+
+[[project.backend.override]]
+pattern      = "tests/contract/"
+test_command = "pytest tests/contract"
+"""
+
+
+def _timed_suites(monkeypatch, seconds):
+    """A fake clock: each named lease waits LEASE_WAIT_S, and the suite commands take
+    `seconds` in call order. Writes an empty pytest report where one is asked for and
+    prints an empty vitest one, so a whole run reaches every suite."""
+    now = [100.0]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+
+    @contextlib.contextmanager
+    def held(name):
+        now[0] += LEASE_WAIT_S
+        yield
+
+    def fake_run(command, cwd, timeout=1800, extra_env=None, label=None):
+        now[0] += seconds.pop(0)
+        report = re.search(r"--json-report-file=(\S+)", command)
+        if report:
+            Path(report.group(1)).write_text('{"tests": [], "duration": 0}')
+        return 0, '{"testResults": []}', ""
+
+    monkeypatch.setattr(leases, "named_lease", held)
+    monkeypatch.setattr(adapters.base, "run_command", fake_run)
+
+
 def test_metrics_counts_an_xctest_projects_suite_time(repo_xctest, monkeypatch):
     monkeypatch.setenv("FAKE_XCODEBUILD_SUITE_SECONDS", "0.2")
     plan = write_plan(repo_xctest, PLAN)
@@ -151,3 +190,12 @@ def test_an_exec_run_leaves_lease_waits_out(tmp_path, monkeypatch):
     _stub_suite(monkeypatch, [(0, "", ""), (0, "", "")])
 
     assert adapter.run().duration_ms == 3000
+
+
+def test_a_pytest_run_records_each_suite_s_longest_command(tmp_path, monkeypatch):
+    adapter = _adapter(tmp_path, PYTEST_OVERRIDE_TOML, "backend")
+    _timed_suites(monkeypatch, [40.0, 41.0])
+
+    adapter.run()
+
+    assert adapter.suite_command_ms == {None: 40000, "tests/contract/": 41000}
