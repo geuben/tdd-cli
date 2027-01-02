@@ -7,6 +7,7 @@ phase from the caller.
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from . import actor, adapters, gitutil, staging
 from . import config as config_mod
@@ -838,7 +839,7 @@ def _reference_paths_blocked(engine: Engine, cycle, touched: list[str]) -> Envel
     )
 
 
-def record_timeout(engine: Engine, cycle, exc: actor.CommandTimeout) -> tuple[dict, dict]:
+def record_timeout(engine: Engine, cycle, exc: actor.CommandTimeout) -> tuple[Any, dict]:
     """Record a command that hung and was stopped (issue 277) on the open cycle, and
     return the re-read cycle and the reply's `result`. No invocation is written: it
     would carry a target outcome nobody observed."""
