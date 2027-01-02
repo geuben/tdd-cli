@@ -12,6 +12,7 @@ import json
 import os
 import pwd
 import shlex
+import signal
 import socket
 import sys
 import time
@@ -2478,6 +2479,20 @@ def _agent_context(args) -> tuple[dict[str, str] | None, int | None]:
     )
 
 
+def _raise_system_exit(signum: int, _frame: object) -> None:
+    raise SystemExit(128 + signum)
+
+
+def _stop_on_hangup_and_terminate() -> None:
+    """A command with a timeout runs in its own session (issue 277), so a SIGTERM or
+    SIGHUP to tdd's group no longer reaches it. Turn each into `SystemExit`, so the
+    actor kills the running command's group and every `finally` runs. A handler that
+    is `SIG_IGN` (`nohup`, a supervisor) is left alone."""
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(sig) == signal.SIG_DFL:
+            signal.signal(sig, _raise_system_exit)
+
+
 def main(argv: list[str] | None = None) -> int:
     if os.name == "nt":
         # Worker leases, process-liveness checks, and cache paths are POSIX-only.
@@ -2487,6 +2502,7 @@ def main(argv: list[str] | None = None) -> int:
             " checks are POSIX-only. Run it under WSL instead.",
             reason="unsupported_platform",
         ).emit()
+    _stop_on_hangup_and_terminate()
     try:
         split = None
         args = build_parser().parse_args(argv)
