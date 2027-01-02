@@ -68,3 +68,19 @@ def test_a_descendant_that_left_the_group_cannot_hold_a_timeout_open(tmp_path):
             _reap(int(escaped.read_text()))
 
     assert (raised, elapsed < 15) == (True, True)
+
+
+def test_a_command_past_its_timeout_raises_command_timeout(tmp_path):
+    caught = None
+    try:
+        LocalActor().run_shell("sleep 30", cwd=tmp_path, timeout=1)
+    except Exception as exc:
+        caught = exc
+
+    assert (
+        type(caught).__name__,
+        getattr(caught, "command", None),
+        getattr(caught, "timeout_s", None),
+        getattr(caught, "label", "absent"),
+        getattr(caught, "project", "absent"),
+    ) == ("CommandTimeout", "sleep 30", 1, None, None)
