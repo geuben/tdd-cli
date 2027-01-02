@@ -542,3 +542,23 @@ def test_a_hung_artifact_hook_is_labelled_artifact(repo, tmp_path, monkeypatch):
         )
 
     assert got == {name: ("command_timeout", "artifact", None, "fix_regression") for name in forms}
+
+
+def test_a_hung_sensitivity_check_records_no_bite(repo, monkeypatch):
+    start = _start(repo, STANDARD)
+    run_cli(repo, "sensitivity", "begin")
+    _hang_when(monkeypatch, lambda c: True)
+    out = _cli(repo, "sensitivity", "check")
+    r = out.get("result", {})
+    verb = (out.get("next_action") or {}).get("verb")
+    ledger = Ledger(gitutil.repo_identity(repo))
+    run_id = start["run"]["id"]
+
+    assert (
+        out.get("ok"),
+        r.get("reason"),
+        r.get("phase"),
+        verb,
+        len(ledger.event_details(run_id, "suite_timeout")),
+        [row["mutation_diff"] for row in ledger.all("SELECT mutation_diff FROM sensitivity_check")],
+    ) == (False, "suite_timeout", "AWAITING_TEST", "run_sensitivity_check", 1, [None])
