@@ -630,3 +630,40 @@ def test_a_hung_artifact_check_at_run_start_ends_the_run_refused(repo, monkeypat
         [(1, "refused"), (2, "refused")],
         [{"project": None, "label": "artifact", "command": "true art-check", "timeout_s": 1800}],
     )
+
+
+def test_a_timed_command_is_given_its_input(tmp_path):
+    proc = LocalActor().run_argv(["cat"], cwd=tmp_path, timeout=10, input="hello")
+
+    assert proc.stdout == "hello"
+
+
+def test_a_child_the_group_kill_missed_is_killed_after_the_drain(tmp_path):
+    class Unkillable(LocalActor):
+        """A group kill that reaches nothing, as when it is refused."""
+
+        def _kill_group(self, pgid):
+            pass
+
+    pidfile = tmp_path / "child.pid"
+    try:
+        with contextlib.suppress(actor.CommandTimeout):
+            Unkillable().run_shell(f"echo $$ > {pidfile}; exec sleep 30", cwd=tmp_path, timeout=1)
+        pid = int(pidfile.read_text())
+        gone = _gone(pid)
+    finally:
+        _wait_for(pidfile)
+        _reap(int(pidfile.read_text()))
+
+    assert gone
+
+
+def test_the_split_runner_also_kills_sudo_itself(tmp_path, sudo_shim, monkeypatch):
+    killed = []
+    monkeypatch.setattr(LocalActor, "_kill_group", lambda self, pgid: killed.append(pgid))
+    runner = SudoActor(sudo=str(sudo_shim.path), agent="agent-x", env=None)
+    with contextlib.suppress(actor.CommandTimeout):
+        runner.run_shell("sleep 30", cwd=tmp_path, timeout=1)
+    agent_side = int(sudo_shim.lines()[-1].rsplit(" ", 1)[1])
+
+    assert killed == [agent_side]
