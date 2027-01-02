@@ -158,6 +158,27 @@ and `elapsed_s` so the agent can verify the first process is still alive. Run
 in-flight process. A dead holder's claim is reclaimed automatically on the next
 `advance` call.
 
+## When a command hangs
+
+Every command the tool runs has a timeout: the project's `timeout` for its suite, 1800 s
+otherwise. A command that does not finish within it is stopped, with every process it started,
+and `advance` answers with an envelope, never a traceback:
+
+- `ok: false`, and an `error` naming the command and the timeout.
+- `result.reason` is `suite_timeout` when a suite hung, and `command_timeout` for anything else
+  (collection, a lint or typecheck gate, an artifact hook, a doctor probe, `pre_start`,
+  `health_command`).
+- `result` also carries `project` (`null` for a command that is no project's own), `label`,
+  `command`, `timeout_s` and `phase`. The ledger records an integrity event of the same name.
+- The phase does not move, and `next_action.verb` is the phase's usual verb for a failed run:
+  `write_test`, `write_implementation` or `fix_regression`.
+
+The cause may be the code (an infinite loop or a deadlock in a test or in the implementation) or
+the environment (a hung worker, a queue). Fix the code and `tdd advance`; use
+`tdd advance --retry` only for an environmental hang (rule 4 below). `tdd sensitivity check`
+replies `run_sensitivity_check` and records no bite. `tdd run start` and every other verb refuse
+with the same `reason` and no `next_action`. No verb was added, so `verb_set_version` stays 2.
+
 ## Rules for the skill
 
 1. **Dispatch on the verb, never on the prose.** The `detail` string may be reworded in

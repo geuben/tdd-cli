@@ -14,6 +14,19 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   the ledger is per user and per repository, so an executor's clone rarely holds the planner's
   contract, and registering the same committed blob again reuses it.
 
+### Fixed
+
+- **A command that hits its timeout is stopped with everything it started, and reported** (#277).
+  `tdd advance` used to die with a `TimeoutExpired` traceback and record nothing. It now replies
+  `ok: false` with `result.reason` `suite_timeout` (a suite) or `command_timeout` (a gate,
+  collection, an artifact hook or any other command), the project, label, command and timeout,
+  and the phase's own verb, and records an integrity event of the same name. `tdd sensitivity
+  check` records no bite, and `tdd run start` and every other verb refuse with the same reason; a
+  run start whose artifact check hangs ends its run `refused` instead of leaving it active. A
+  command with a timeout runs in its own session, and the tool kills its whole process group on
+  timeout (in split mode, also through sudo as the agent), so nothing it started survives it.
+  SIGTERM and SIGHUP now stop `tdd` through the same path, so they stop the running command too.
+
 ## [0.21.1] - 2026-12-31
 
 ### Fixed

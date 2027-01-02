@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import base64
 import os
+import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -19,6 +21,49 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import agentfs
+
+#: How long to drain a killed command's output. A descendant that left the group (the
+#: Gradle daemon calls `setsid`) can still hold the pipe, so the drain must be bounded.
+_DRAIN_S = 2
+
+
+class CommandTimeout(Exception):
+    """A command that did not finish within its timeout (issue 277)."""
+
+    def __init__(
+        self,
+        command: str,
+        timeout_s: int | None,
+        *,
+        label: str | None = None,
+        project: str | None = None,
+    ):
+        super().__init__(command, timeout_s)
+        self.command = command
+        self.timeout_s = timeout_s
+        self.label = label
+        self.project = project
+
+    @property
+    def message(self) -> str:
+        """Built at read time: `run_command` replaces `command` after construction."""
+        return (
+            f"`{self.command}` did not finish within {self.timeout_s} s and was stopped,"
+            " with every process it started"
+        )
+
+    @property
+    def reason(self) -> str:
+        """The reply's reason and the event's kind: a suite's hang, or any other's."""
+        return "suite_timeout" if self.label == "suite" else "command_timeout"
+
+    def fields(self) -> dict[str, object]:
+        return {
+            "project": self.project,
+            "label": self.label,
+            "command": self.command,
+            "timeout_s": self.timeout_s,
+        }
 
 
 class LocalActor:
@@ -33,14 +78,25 @@ class LocalActor:
         timeout: int | None = None,
         input: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
+        if timeout is None:
+            # No session of its own: a `git commit` whose hook or signing agent prompts on
+            # `/dev/tty` needs the caller's controlling terminal.
+            return subprocess.run(
+                list(argv),
+                cwd=None if cwd is None else str(cwd),
+                capture_output=True,
+                text=True,
+                input=input,
+                env=self._env(env),
+            )
+        return self._run_timed(
             list(argv),
-            cwd=None if cwd is None else str(cwd),
-            capture_output=True,
-            text=True,
+            shlex.join(argv),
+            shell=False,
+            cwd=cwd,
+            env=env,
             timeout=timeout,
             input=input,
-            env=self._env(env),
         )
 
     def run_shell(
@@ -51,15 +107,70 @@ class LocalActor:
         env: dict[str, str] | None = None,
         timeout: int | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            command,
-            shell=True,
-            cwd=str(cwd),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            env=self._env(env),
+        if timeout is None:
+            return subprocess.run(
+                command,
+                shell=True,
+                cwd=str(cwd),
+                capture_output=True,
+                text=True,
+                env=self._env(env),
+            )
+        return self._run_timed(
+            command, command, shell=True, cwd=cwd, env=env, timeout=timeout, input=None
         )
+
+    def _run_timed(
+        self,
+        args: str | list[str],
+        command: str,
+        *,
+        shell: bool,
+        cwd: Path | None,
+        env: dict[str, str] | None,
+        timeout: int,
+        input: str | None,
+    ) -> subprocess.CompletedProcess[str]:
+        """Run a command in its own session, so that on timeout its whole group can be
+        killed: `subprocess.run` kills only its direct child, and anything that child
+        started (a build client holding a remote job) outlives it (issue 277)."""
+        proc = subprocess.Popen(
+            args,
+            shell=shell,
+            cwd=None if cwd is None else str(cwd),
+            stdin=None if input is None else subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=self._env(env),
+            start_new_session=True,
+        )
+        try:
+            stdout, stderr = proc.communicate(input, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self._stop(proc)
+            raise CommandTimeout(command, timeout) from None
+        except BaseException:
+            # In its own session the command no longer gets the terminal's Ctrl-C, nor a
+            # signal sent to tdd's group: stop it here, or interrupting tdd orphans it.
+            self._stop(proc)
+            raise
+        return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
+
+    def _stop(self, proc: subprocess.Popen[str]) -> None:
+        """Kill the command's group, then drain what it wrote, bounded."""
+        self._kill_group(proc.pid)
+        try:
+            proc.communicate(timeout=_DRAIN_S)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+    def _kill_group(self, pgid: int) -> None:
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
 
     def relay(self, argv: Sequence[str], *, input: str) -> subprocess.CompletedProcess[str]:
         """Run a command whose answer is ours to pass on: stdout is captured so the
@@ -131,6 +242,12 @@ class SudoActor(LocalActor):
 
     def run_shell(self, command, *, cwd, env=None, timeout=None):
         return self.run_argv(["/bin/sh", "-c", command], cwd=cwd, env=env, timeout=timeout)
+
+    def _kill_group(self, pgid: int) -> None:
+        """The runner's uid cannot signal the agent's processes, so the kill goes through
+        sudo as the agent; then the runner kills `sudo` itself, whose real uid is its own."""
+        self.run_argv(["/bin/sh", "-c", 'kill -s KILL -- "-$1"', "sh", str(pgid)])
+        super()._kill_group(pgid)
 
     def provenance(self) -> str:
         """The sudo hop is where a PATH or environment difference comes from (issue 184)."""

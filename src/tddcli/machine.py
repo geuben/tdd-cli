@@ -526,7 +526,9 @@ class Engine:
                 continue
             resolved = False
             if art.regenerate:
-                rcode, _rout, rerr = adapters.base.run_command(art.regenerate, self.worktree)
+                rcode, _rout, rerr = adapters.base.run_command(
+                    art.regenerate, self.worktree, label="artifact"
+                )
                 if rcode != 0:
                     hook_failure = {"artifact": art.name, "code": rcode, "stderr": rerr[-2000:]}
                     self.ledger.mark_artifact_check(self.run["id"], check_id, failed=True)
@@ -586,12 +588,12 @@ class Engine:
 
     def _artifact_stale(self, art) -> tuple[bool, dict | None]:
         if art.check:
-            code, _, _ = adapters.base.run_command(art.check, self.worktree)
+            code, _, _ = adapters.base.run_command(art.check, self.worktree, label="artifact")
             return code != 0, None
         if not art.regenerate:
             return False, None
         before = gitutil.tree_hash(self.worktree, [art.path])
-        code, _out, err = adapters.base.run_command(art.regenerate, self.worktree)
+        code, _out, err = adapters.base.run_command(art.regenerate, self.worktree, label="artifact")
         if code != 0:
             return False, {"artifact": art.name, "code": code, "stderr": err[-2000:]}
         return gitutil.tree_hash(self.worktree, [art.path]) != before, None

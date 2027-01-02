@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import time
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -133,7 +135,13 @@ def run_command(
     is readable by a human and useless to a query.
     """
     started = time.monotonic()
-    proc = actor.current().run_shell(command, cwd=cwd, env=extra_env, timeout=timeout)
+    try:
+        proc = actor.current().run_shell(command, cwd=cwd, env=extra_env, timeout=timeout)
+    except actor.CommandTimeout as exc:
+        # The actor saw only what it spawned (through sudo, the wrapped argv).
+        exc.command = command
+        exc.label = label
+        raise
     if os.environ.get(TIMING_ENV):
         heartbeat(
             event="command_timing",
@@ -154,6 +162,17 @@ class Adapter:
         self.worktree = worktree
         self.root = worktree / project.root
         self.last_suite_ms = 0
+
+    @contextmanager
+    def _attributed(self) -> Iterator[None]:
+        """Name this project on a command of its own that timed out (issue 277):
+        `run_command` sees only a command string, never whose it is."""
+        try:
+            yield
+        except actor.CommandTimeout as exc:
+            if exc.project is None:
+                exc.project = self.project.name
+            raise
 
     def qualify(self, raw_id: str) -> str:
         """Namespace a runner-native id with its project (R9.12)."""
@@ -206,13 +225,14 @@ class Adapter:
             # Timed inside the leases on purpose: a lease wait is not suite time, and
             # the duration must compare with `timeout`, which bounds only the command.
             started = time.monotonic()
-            result = run_command(
-                command.replace("{workers}", str(workers)),
-                self.root,
-                timeout=effective_timeout,
-                extra_env={"TDD_WORKERS": str(workers), **(extra_env or {})},
-                label="suite",
-            )
+            with self._attributed():
+                result = run_command(
+                    command.replace("{workers}", str(workers)),
+                    self.root,
+                    timeout=effective_timeout,
+                    extra_env={"TDD_WORKERS": str(workers), **(extra_env or {})},
+                    label="suite",
+                )
             self.last_suite_ms = int((time.monotonic() - started) * 1000)
             return result
 
@@ -293,6 +313,10 @@ class Adapter:
         unchanged: one uncollectable file is attributed to itself, and cannot
         destroy the set.
         """
+        with self._attributed():
+            return self._collect()
+
+    def _collect(self) -> Collection:
         result = Collection()
         unaccounted = {str(p.relative_to(self.root)) for p in self._test_files()}
         for command, env, *owner in self._collect_invocations():
@@ -351,7 +375,8 @@ class Adapter:
 
     def _gate(self, commands: list[str]) -> GateResult:
         for cmd in commands:
-            code, out, err = run_command(cmd, self.root, label="gate")
+            with self._attributed():
+                code, out, err = run_command(cmd, self.root, label="gate")
             if code != 0:
                 return GateResult(ok=False, output=f"$ {cmd}\n{out}\n{err}".strip()[:4000])
         return GateResult(ok=True)

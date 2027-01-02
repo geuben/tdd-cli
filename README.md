@@ -863,6 +863,31 @@ The trade-off: a regression that a REFACTOR edit introduces is not caught at tha
 The next cycle's GREEN whole-suite run reports it, against that cycle. After the last cycle only
 CI catches it.
 
+### When a command hangs
+
+Every command the tool runs is bounded: a suite by its project's `timeout` (or an override's),
+and every other command (collection, gates, artifact hooks, `pre_start`, `health_command`, doctor
+probes) by the 1800 s default. A command that runs past it is stopped whole. It runs in its own
+session, and on timeout the tool kills the whole process group, so a test worker or a build
+client it started cannot outlive it and hold memory or a remote job. In split mode the kill is
+also sent through sudo, as the agent. A SIGTERM, SIGHUP or Ctrl-C to `tdd` stops the running
+command the same way.
+
+The hang is reported, not a traceback. `result.reason` is `suite_timeout` for a suite and
+`command_timeout` for anything else, with `project`, `label`, `command` and `timeout_s`, and the
+ledger records an event of the same name, so the friction log and `tdd metrics` show it:
+
+- `tdd advance` replies `ok: false` with the phase's own verb (`write_test`,
+  `write_implementation` or `fix_regression`). The phase does not move. Fix the code, or use
+  `tdd advance --retry` for an environmental hang.
+- `tdd sensitivity check` records no bite: a hang is not a failing target.
+- `tdd run start` refuses. When the hang comes after the run row exists (an artifact check), the
+  run ends `refused`, so a retry is not wedged behind `run_already_active`.
+
+The tool does not run `./gradlew --stop` after a timeout: the Gradle daemon lives in a session of
+its own and may be serving other agents' builds. It relies on Gradle cancelling a build whose
+client went away.
+
 ## Running a long baseline
 
 `run start` probes the reachable project set (R9.5c) before a run exists, and on a real project

@@ -12,6 +12,7 @@ import json
 import os
 import pwd
 import shlex
+import signal
 import socket
 import sys
 import time
@@ -54,7 +55,7 @@ from .adapters.base import (
     unresolved_dependencies,
 )
 from .advance import advance as do_advance
-from .advance import untouched_sentence
+from .advance import record_timeout, timed_out, untouched_sentence
 from .blocker_lint import BLOCKER_KINDS
 from .envelope import (
     ENVELOPE_VERSION,
@@ -932,6 +933,9 @@ def _probe_projects(
             proj_name = futures[future]
             try:
                 name, verdict, collection, run_s, collect_s, elapsed_s = future.result()
+            except actor.CommandTimeout:
+                # Unwrapped, so `main` refuses with its reason, as for the serial path.
+                raise
             except Exception as exc:
                 raise RuntimeError(f"{proj_name}: baseline probe failed: {exc}") from exc
             probes[name] = (verdict, collection)
@@ -1245,7 +1249,14 @@ def cmd_run_start(args) -> Envelope:
             )
 
         engine = Engine(ledger, cfg, worktree, run)
-        artifact_outcome = engine.check_artifacts(None)
+        try:
+            artifact_outcome = engine.check_artifacts(None)
+        except actor.CommandTimeout as exc:
+            # The run row exists, so record the hang on it before ending it: a guest's
+            # write to an ended run is refused. Left active, it would wedge every retry.
+            ledger.event(run_id, None, exc.reason, json.dumps(exc.fields()))
+            ledger.end_run(run_id, "refused")
+            return failure(exc.message, reason=exc.reason, **exc.fields())
         if artifact_outcome.failed:
             f = artifact_outcome.failed[0]
             stderr_tail = (f.get("stderr") or "").strip()[-200:]
@@ -1353,6 +1364,8 @@ def cmd_advance(args) -> Envelope:
         )
     try:
         result = do_advance(engine, cycle, retry=args.retry)
+    except actor.CommandTimeout as exc:
+        result = timed_out(engine, cycle, exc)
     finally:
         ledger.release_advance_claim(str(worktree))
     return result
@@ -1639,9 +1652,26 @@ def cmd_sensitivity(args) -> Envelope:
     projects = json.loads(cycle["projects"])
 
     if args.step == "check":
-        outcomes, _, verdicts, failure_text = engine.run_projects(
-            projects, targets, cycle, "SENSITIVITY", False, target_only=True
-        )
+        try:
+            outcomes, _, verdicts, failure_text = engine.run_projects(
+                projects, targets, cycle, "SENSITIVITY", False, target_only=True
+            )
+        except actor.CommandTimeout as exc:
+            # A hang is not a failing target, so it is no bite (#272): record the event
+            # and no mutation.
+            _, result = record_timeout(engine, cycle, exc)
+            return Envelope(
+                ok=False,
+                error=exc.message,
+                run={"id": run["id"], "cycle": cycle["ordinal"]},
+                result=result,
+                next_action=NextAction(
+                    Verb.RUN_SENSITIVITY_CHECK,
+                    "Nothing was recorded: a hang is not a failing target. Choose a mutation"
+                    " that makes the target fail, then `tdd sensitivity check` again, or"
+                    " restore with `tdd sensitivity end`.",
+                ),
+            )
         # A build that could not resolve the target's dependencies ran nothing (R8.6b, #322).
         if any(o == DEPENDENCY_UNRESOLVED for o in outcomes.values()):
             return Envelope(
@@ -2478,6 +2508,20 @@ def _agent_context(args) -> tuple[dict[str, str] | None, int | None]:
     )
 
 
+def _raise_system_exit(signum: int, _frame: object) -> None:
+    raise SystemExit(128 + signum)
+
+
+def _stop_on_hangup_and_terminate() -> None:
+    """A command with a timeout runs in its own session (issue 277), so a SIGTERM or
+    SIGHUP to tdd's group no longer reaches it. Turn each into `SystemExit`, so the
+    actor kills the running command's group and every `finally` runs. A handler that
+    is `SIG_IGN` (`nohup`, a supervisor) is left alone."""
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(sig) == signal.SIG_DFL:
+            signal.signal(sig, _raise_system_exit)
+
+
 def main(argv: list[str] | None = None) -> int:
     if os.name == "nt":
         # Worker leases, process-liveness checks, and cache paths are POSIX-only.
@@ -2487,6 +2531,7 @@ def main(argv: list[str] | None = None) -> int:
             " checks are POSIX-only. Run it under WSL instead.",
             reason="unsupported_platform",
         ).emit()
+    _stop_on_hangup_and_terminate()
     try:
         split = None
         args = build_parser().parse_args(argv)
@@ -2507,6 +2552,9 @@ def main(argv: list[str] | None = None) -> int:
             " worktree readable by that user (`chmod -R go+rX` it, or share a group)",
             reason="worktree_unreadable",
         )
+    except actor.CommandTimeout as exc:
+        # A verb with no cycle to record it on (issue 277): refuse, and say what hung.
+        envelope = failure(exc.message, reason=exc.reason, **exc.fields())
     except wire.LedgerRefused as exc:
         envelope = failure(exc.error, reason="ledger_refused", refusal=exc.refusal)
     except wire.LedgerError as exc:

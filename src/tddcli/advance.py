@@ -7,8 +7,9 @@ phase from the caller.
 from __future__ import annotations
 
 import json
+from typing import Any
 
-from . import adapters, gitutil, staging
+from . import actor, adapters, gitutil, staging
 from . import config as config_mod
 from .adapters.base import (
     DEPENDENCY_UNRESOLVED,
@@ -775,6 +776,16 @@ HANDLERS = {
 }
 
 
+#: What each phase replies when its command hangs: the verb it gives for a failed run.
+#: SENSITIVITY_REQUIRED runs no command in `advance`, so it has no row.
+TIMEOUT_VERBS = {
+    AWAITING_TEST: Verb.WRITE_TEST,
+    AWAITING_PIN: Verb.WRITE_TEST,
+    AWAITING_IMPL: Verb.WRITE_IMPLEMENTATION,
+    AWAITING_REFACTOR: Verb.FIX_REGRESSION,
+}
+
+
 def _check_config_drift(engine: Engine, cycle) -> None:
     """The registry is a reviewed file, not ledger state — so pin it and watch it.
 
@@ -824,6 +835,34 @@ def _reference_paths_blocked(engine: Engine, cycle, touched: list[str]) -> Envel
             f"The plan declares {touched} read-only (reference_paths), and the run changed"
             " them. Restore them to their content at the run's start, then"
             " `tdd resume --unblock --note ...`.",
+        ),
+    )
+
+
+def record_timeout(engine: Engine, cycle, exc: actor.CommandTimeout) -> tuple[Any, dict]:
+    """Record a command that hung and was stopped (issue 277) on the open cycle, and
+    return the re-read cycle and the reply's `result`. No invocation is written: it
+    would carry a target outcome nobody observed."""
+    fresh = engine.ledger.cycle(cycle["id"]) or cycle
+    fields = {**exc.fields(), "phase": fresh["phase"]}
+    engine.ledger.event(engine.run["id"], cycle["id"], exc.reason, json.dumps(fields))
+    return fresh, {"reason": exc.reason, **fields}
+
+
+def timed_out(engine: Engine, cycle, exc: actor.CommandTimeout) -> Envelope:
+    """`advance`'s reply to a hung command: the phase stays where it was."""
+    fresh, result = record_timeout(engine, cycle, exc)
+    return Envelope(
+        ok=False,
+        error=exc.message,
+        run=engine.run_state(fresh),
+        result=result,
+        next_action=NextAction(
+            TIMEOUT_VERBS[fresh["phase"]],
+            "The command hung and was stopped. The cause may be the code (an infinite loop"
+            " or a deadlock in a test or in the implementation) or the environment (a hung"
+            " worker, a queue). Fix the code and `tdd advance`, or run `tdd advance --retry`"
+            " for an environmental hang.",
         ),
     )
 
