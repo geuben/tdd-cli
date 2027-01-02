@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,10 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import agentfs
+
+#: How long to drain a killed command's output. A descendant that left the group (the
+#: Gradle daemon calls `setsid`) can still hold the pipe, so the drain must be bounded.
+_DRAIN_S = 2
 
 
 class CommandTimeout(Exception):
@@ -69,18 +74,62 @@ class LocalActor:
         env: dict[str, str] | None = None,
         timeout: int | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        try:
+        if timeout is None:
             return subprocess.run(
                 command,
                 shell=True,
                 cwd=str(cwd),
                 capture_output=True,
                 text=True,
-                timeout=timeout,
                 env=self._env(env),
             )
+        return self._run_timed(
+            command, command, shell=True, cwd=cwd, env=env, timeout=timeout, input=None
+        )
+
+    def _run_timed(
+        self,
+        args: str | list[str],
+        command: str,
+        *,
+        shell: bool,
+        cwd: Path | None,
+        env: dict[str, str] | None,
+        timeout: int,
+        input: str | None,
+    ) -> subprocess.CompletedProcess[str]:
+        """Run a command in its own session, so that on timeout its whole group can be
+        killed: `subprocess.run` kills only its direct child, and anything that child
+        started (a build client holding a remote job) outlives it (issue 277)."""
+        proc = subprocess.Popen(
+            args,
+            shell=shell,
+            cwd=None if cwd is None else str(cwd),
+            stdin=None if input is None else subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=self._env(env),
+            start_new_session=True,
+        )
+        try:
+            stdout, stderr = proc.communicate(input, timeout=timeout)
         except subprocess.TimeoutExpired:
+            self._stop(proc)
             raise CommandTimeout(command, timeout) from None
+        return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
+
+    def _stop(self, proc: subprocess.Popen[str]) -> None:
+        """Kill the command's group, then drain what it wrote, bounded."""
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            proc.communicate(timeout=_DRAIN_S)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
 
     def relay(self, argv: Sequence[str], *, input: str) -> subprocess.CompletedProcess[str]:
         """Run a command whose answer is ours to pass on: stdout is captured so the
