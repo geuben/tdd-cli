@@ -208,7 +208,7 @@ Typed: `test_removed`, `test_weakened`, `undeclared_file_touched`, `restore_mism
 `executor_unknown`, `artifact_regenerate_failed`, `baseline_late_probe`,
 `baseline_late_probe_unobserved`, `flaky_pre_existing`, `ignored_paths_dirty`,
 `green_without_implementation`, `reference_path_touched`, `declared_file_untouched`,
-`red_on_dirty_tree`, `generated_paths_dirty`.
+`red_on_dirty_tree`, `generated_paths_dirty`, `suite_timeout`, `command_timeout`.
 
 `flaky_pre_existing` is an untouched pre-existing failure that passed when rerun alone (R9.1f).
 `red_on_dirty_tree` names the changed paths a RED commit left out, so the RED verdict
@@ -218,6 +218,11 @@ was taken on a tree that differs from the RED commit (#234). It leaves out paths
 dirty or untracked when the last cycle closes through `tdd advance`, leaving out dirt that
 was there before the run. No phase commit stages them, so they may never reach git
 (#284). It is recorded on the closing cycle, is informational and blocks nothing.
+`suite_timeout` and `command_timeout` each record a command that did not finish within its
+timeout and was stopped with its whole process group. The detail is `{project, label, command,
+timeout_s, phase}`, with no `phase` at `run start`. `suite_timeout` is for the label `suite`, and
+`command_timeout` for every other label (`collect`, `gate`, `doctor`, `pre_start`, `health`,
+`artifact`). Neither writes an invocation (#277).
 
 ### Blocker
 Typed: `regression`, `target_unfixable`, `bad_red`, `plan_defect`, `tooling`, `context_exhausted`,
@@ -1004,6 +1009,17 @@ The CLI stages; it never delegates staging to the agent, and it never runs `git 
   `ok: false` and `reason: "advance_in_flight"`. A claim held by a dead pid is reclaimed before the
   new claim is inserted. The claim is released in a `finally` so a raising handler cannot leave the
   worktree wedged.
+- **R9.24** A command that hits its **timeout is stopped whole, and reported** (#277). A command
+  given a timeout runs in its own session. On timeout the tool kills its whole process group (in
+  split mode, also through sudo as the agent), and on SIGTERM, SIGHUP or an interrupt it does the
+  same before exiting. `advance` replies `ok: false` with `result.reason` `suite_timeout` (label
+  `suite`) or `command_timeout` (any other label), `project`, `label`, `command`, `timeout_s` and
+  `phase`, records the event of the same name on the cycle, and leaves the phase where it was. Its
+  `next_action` is the verb the phase gives for a failed run: `write_test` in `AWAITING_TEST` and
+  `AWAITING_PIN`, `write_implementation` in `AWAITING_IMPL`, `fix_regression` in
+  `AWAITING_REFACTOR`. `sensitivity check` records the event and no bite. `run start` refuses,
+  ending the run `refused` (with a run-level event) when its row already exists. Every other verb
+  refuses with the same reason. Nothing is written as an invocation.
 
 ### 9.5 Test identity
 - **R9.12** Test ids are namespaced by project: `backend::tests/x.py::test_y`,
