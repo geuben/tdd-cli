@@ -44,6 +44,22 @@ class CommandTimeout(Exception):
         self.label = label
         self.project = project
 
+    @property
+    def message(self) -> str:
+        """Built at read time: `run_command` replaces `command` after construction."""
+        return (
+            f"`{self.command}` did not finish within {self.timeout_s} s and was stopped,"
+            " with every process it started"
+        )
+
+    def fields(self) -> dict[str, object]:
+        return {
+            "project": self.project,
+            "label": self.label,
+            "command": self.command,
+            "timeout_s": self.timeout_s,
+        }
+
 
 class LocalActor:
     """Acts as the current process: a single-user machine, and a client's local verbs."""

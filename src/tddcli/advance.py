@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 
-from . import adapters, gitutil, staging
+from . import actor, adapters, gitutil, staging
 from . import config as config_mod
 from .adapters.base import (
     DEPENDENCY_UNRESOLVED,
@@ -824,6 +824,28 @@ def _reference_paths_blocked(engine: Engine, cycle, touched: list[str]) -> Envel
             f"The plan declares {touched} read-only (reference_paths), and the run changed"
             " them. Restore them to their content at the run's start, then"
             " `tdd resume --unblock --note ...`.",
+        ),
+    )
+
+
+def timed_out(engine: Engine, cycle, exc: actor.CommandTimeout) -> Envelope:
+    """A command hung and was stopped (issue 277): record it, and leave the phase where
+    it was. No invocation is written: it would carry a target outcome nobody observed."""
+    fresh = engine.ledger.cycle(cycle["id"])
+    fields = {**exc.fields(), "phase": fresh["phase"]}
+    reason = "suite_timeout"
+    engine.ledger.event(engine.run["id"], cycle["id"], reason, json.dumps(fields))
+    return Envelope(
+        ok=False,
+        error=exc.message,
+        run=engine.run_state(fresh),
+        result={"reason": reason, **fields},
+        next_action=NextAction(
+            Verb.WRITE_TEST,
+            "The command hung and was stopped. The cause may be the code (an infinite loop"
+            " or a deadlock in a test or in the implementation) or the environment (a hung"
+            " worker, a queue). Fix the code and `tdd advance`, or run `tdd advance --retry`"
+            " for an environmental hang.",
         ),
     )
 

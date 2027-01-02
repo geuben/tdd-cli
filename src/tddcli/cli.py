@@ -55,7 +55,7 @@ from .adapters.base import (
     unresolved_dependencies,
 )
 from .advance import advance as do_advance
-from .advance import untouched_sentence
+from .advance import timed_out, untouched_sentence
 from .blocker_lint import BLOCKER_KINDS
 from .envelope import (
     ENVELOPE_VERSION,
@@ -1354,6 +1354,8 @@ def cmd_advance(args) -> Envelope:
         )
     try:
         result = do_advance(engine, cycle, retry=args.retry)
+    except actor.CommandTimeout as exc:
+        result = timed_out(engine, cycle, exc)
     finally:
         ledger.release_advance_claim(str(worktree))
     return result
