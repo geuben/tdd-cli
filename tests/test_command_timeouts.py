@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
+import socket
 import sys
 import time
 from pathlib import Path
@@ -11,6 +13,21 @@ from pathlib import Path
 from tddcli.actor import LocalActor
 
 PY = sys.executable
+
+
+def _grandchild(pidfile: Path, port: int | None = None) -> str:
+    """A shell that starts a Python in the background, then sleeps. The Python connects
+    to `port` when given, writes its pid to `pidfile`, then sleeps too."""
+    connect = (
+        f"import socket; s = socket.create_connection(('127.0.0.1', {port})); "
+        if port is not None
+        else ""
+    )
+    script = (
+        f"import os, time; {connect}"
+        f"open({str(pidfile)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
+    )
+    return f'{PY} -c "{script}" & sleep 60'
 
 
 def _wait_for(path: Path, within: float = 10) -> None:
@@ -84,3 +101,32 @@ def test_a_command_past_its_timeout_raises_command_timeout(tmp_path):
         getattr(caught, "label", "absent"),
         getattr(caught, "project", "absent"),
     ) == ("CommandTimeout", "sleep 30", 1, None, None)
+
+
+def test_a_timed_out_command_leaves_nothing_it_started_running(tmp_path):
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    server.settimeout(10)
+    pidfile = tmp_path / "grandchild.pid"
+    with contextlib.suppress(Exception):
+        LocalActor().run_shell(
+            _grandchild(pidfile, server.getsockname()[1]), cwd=tmp_path, timeout=2
+        )
+    conn, _ = server.accept()
+    conn.settimeout(5)
+    pid = int(pidfile.read_text())
+    try:
+        try:
+            peer: bytes | str = conn.recv(1)
+        except socket.timeout:
+            peer = "open"
+        gone = _gone(pid)
+    finally:
+        _reap(pid)
+        conn.close()
+        server.close()
+
+    # The grandchild's connection stands in for a build-service client: once the group
+    # is killed, the peer reads EOF and can cancel its job.
+    assert (gone, peer) == (True, b"")
