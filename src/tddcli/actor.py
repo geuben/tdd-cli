@@ -21,6 +21,24 @@ from pathlib import Path
 from . import agentfs
 
 
+class CommandTimeout(Exception):
+    """A command that did not finish within its timeout (issue 277)."""
+
+    def __init__(
+        self,
+        command: str,
+        timeout_s: int | None,
+        *,
+        label: str | None = None,
+        project: str | None = None,
+    ):
+        super().__init__(command, timeout_s)
+        self.command = command
+        self.timeout_s = timeout_s
+        self.label = label
+        self.project = project
+
+
 class LocalActor:
     """Acts as the current process: a single-user machine, and a client's local verbs."""
 
@@ -51,15 +69,18 @@ class LocalActor:
         env: dict[str, str] | None = None,
         timeout: int | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            command,
-            shell=True,
-            cwd=str(cwd),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            env=self._env(env),
-        )
+        try:
+            return subprocess.run(
+                command,
+                shell=True,
+                cwd=str(cwd),
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                env=self._env(env),
+            )
+        except subprocess.TimeoutExpired:
+            raise CommandTimeout(command, timeout) from None
 
     def relay(self, argv: Sequence[str], *, input: str) -> subprocess.CompletedProcess[str]:
         """Run a command whose answer is ours to pass on: stdout is captured so the
