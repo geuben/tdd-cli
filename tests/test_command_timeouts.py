@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import re
 import signal
@@ -12,15 +13,27 @@ import sys
 import time
 from pathlib import Path
 
-from conftest import run_cli
-from tddcli import actor, adapters
+from conftest import git, run_cli, write_plan
+from tddcli import actor, adapters, gitutil
 from tddcli.actor import LocalActor, SudoActor
 from tddcli.adapters.exec_adapter import ExecAdapter
 from tddcli.adapters.pytest_adapter import PytestAdapter
 from tddcli.adapters.xctest_adapter import XCTestAdapter
 from tddcli.config import Project
+from tddcli.ledger import Ledger
 
 PY = sys.executable
+
+HANG = """---
+cycles:
+  - n: 1
+    project: backend
+    title: "a test that hangs"
+    test: "tests/test_hang.py::test_hangs"
+---
+
+# Plan
+"""
 
 
 def _grandchild(pidfile: Path, port: int | None = None) -> str:
@@ -36,6 +49,20 @@ def _grandchild(pidfile: Path, port: int | None = None) -> str:
         f"open({str(pidfile)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
     )
     return f'{PY} -c "{script}" & sleep 60'
+
+
+def _cli(repo: Path, *argv: str) -> dict:
+    """`run_cli`, with a crash as a value, so a RED that crashes is still an assertion."""
+    try:
+        return run_cli(repo, *argv)
+    except Exception as exc:
+        return {"crash": type(exc).__name__}
+
+
+def _start(repo: Path, plan_text: str, *extra: str) -> dict:
+    plan = write_plan(repo, plan_text)
+    run_cli(repo, "plan", "register", plan)
+    return _cli(repo, "run", "start", "--plan", plan, *extra)
 
 
 def _wait_for(path: Path, within: float = 10) -> None:
@@ -278,4 +305,61 @@ def test_every_adapter_command_names_its_project_when_it_times_out(tmp_path, mon
         "collect": "py",
         "exec suite": "ex",
         "xctest collect": "xc",
+    }
+
+
+def test_a_hung_red_run_replies_suite_timeout_and_records_it(repo):
+    toml = repo / "tdd.toml"
+    toml.write_text(
+        toml.read_text().replace("typecheck  = []\n", "typecheck  = []\ntimeout    = 3\n")
+    )
+    git(repo, "commit", "-q", "-am", "config: a 3 s suite timeout")
+    start = _start(repo, HANG)
+    (repo / "backend" / "tests" / "test_hang.py").write_text(
+        "import time\n\n\ndef test_hangs():\n    time.sleep(60)\n"
+    )
+    out = _cli(repo, "advance")
+    r = out.get("result", {})
+    ledger = Ledger(gitutil.repo_identity(repo))
+    run_id = start["run"]["id"]
+
+    assert {
+        "ok": out.get("ok"),
+        "error": out.get("error"),
+        "reason": r.get("reason"),
+        "project": r.get("project"),
+        "label": r.get("label"),
+        "runs_the_target": str(r.get("command", "")).startswith(
+            "pytest tests/test_hang.py::test_hangs "
+        ),
+        "timeout_s": r.get("timeout_s"),
+        "phase": r.get("phase"),
+        "run_phase": (out.get("run") or {}).get("phase"),
+        "verb": (out.get("next_action") or {}).get("verb"),
+        "names_retry": "tdd advance --retry" in (out.get("next_action") or {}).get("detail", ""),
+        "events": [json.loads(d) for d in ledger.event_details(run_id, "suite_timeout")],
+        "invocations": len(ledger.all("SELECT id FROM invocation")),
+    } == {
+        "ok": False,
+        "error": f"`{r.get('command')}` did not finish within 3 s and was stopped,"
+        " with every process it started",
+        "reason": "suite_timeout",
+        "project": "backend",
+        "label": "suite",
+        "runs_the_target": True,
+        "timeout_s": 3,
+        "phase": "AWAITING_TEST",
+        "run_phase": "AWAITING_TEST",
+        "verb": "write_test",
+        "names_retry": True,
+        "events": [
+            {
+                "project": "backend",
+                "label": "suite",
+                "command": r.get("command"),
+                "timeout_s": 3,
+                "phase": "AWAITING_TEST",
+            }
+        ],
+        "invocations": 0,
     }
