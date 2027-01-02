@@ -657,9 +657,8 @@ def cmd_doctor(args) -> Envelope:
         # the project's, an override by its own, else the project's. A suite that no
         # configured timeout bounds, or whose override is gone, is not judged.
         if project.timeout is not None or any(o.timeout is not None for o in project.overrides):
-            owners = {}
-            for o in project.overrides:
-                owners.setdefault(o.pattern, o)
+            # Reversed, so the first override declared for a pattern wins, as in override_for.
+            owners = {o.pattern: o for o in reversed(project.overrides)}
             over = []
             for suite, ms in ledger.max_suite_command_ms(name):
                 if suite is None:
