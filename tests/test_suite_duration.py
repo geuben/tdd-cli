@@ -8,8 +8,9 @@ import time
 from pathlib import Path
 
 from conftest import run_cli, write_plan
-from tddcli import adapters, leases
+from tddcli import adapters, gitutil, leases
 from tddcli import config as config_mod
+from tddcli.ledger import Ledger
 
 PLAN = """---
 cycles:
@@ -236,3 +237,20 @@ def test_a_vitest_run_records_each_suite_s_longest_command(tmp_path, monkeypatch
     adapter.run()
 
     assert adapter.suite_command_ms == {None: 40000, "e2e/": 41000}
+
+
+def test_every_invocation_records_the_longest_command_of_each_suite_it_ran(repo):
+    from test_sweep_suite import _close_after_a_refactor_edit
+
+    _, run_id = _close_after_a_refactor_edit(repo)
+
+    rows = Ledger(gitutil.repo_identity(repo)).all(
+        "SELECT i.phase_at, s.suite, s.duration_ms > 0 AS timed FROM invocation i"
+        " LEFT JOIN suite_time s ON s.invocation_id = i.id WHERE i.run_id = ?",
+        (run_id,),
+    )
+    assert {tuple(r) for r in rows} == {
+        ("AWAITING_TEST", None, 1),
+        ("AWAITING_IMPL", None, 1),
+        ("CLOSE_SWEEP", None, 1),
+    }
