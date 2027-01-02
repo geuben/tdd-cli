@@ -117,6 +117,11 @@ class LocalActor:
         except subprocess.TimeoutExpired:
             self._stop(proc)
             raise CommandTimeout(command, timeout) from None
+        except BaseException:
+            # In its own session the command no longer gets the terminal's Ctrl-C, nor a
+            # signal sent to tdd's group: stop it here, or interrupting tdd orphans it.
+            self._stop(proc)
+            raise
         return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
 
     def _stop(self, proc: subprocess.Popen[str]) -> None:
