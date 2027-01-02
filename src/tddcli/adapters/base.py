@@ -133,7 +133,13 @@ def run_command(
     is readable by a human and useless to a query.
     """
     started = time.monotonic()
-    proc = actor.current().run_shell(command, cwd=cwd, env=extra_env, timeout=timeout)
+    try:
+        proc = actor.current().run_shell(command, cwd=cwd, env=extra_env, timeout=timeout)
+    except actor.CommandTimeout as exc:
+        # The actor saw only what it spawned (through sudo, the wrapped argv).
+        exc.command = command
+        exc.label = label
+        raise
     if os.environ.get(TIMING_ENV):
         heartbeat(
             event="command_timing",
