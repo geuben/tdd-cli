@@ -52,6 +52,11 @@ class CommandTimeout(Exception):
             " with every process it started"
         )
 
+    @property
+    def reason(self) -> str:
+        """The reply's reason and the event's kind: a suite's hang, or any other's."""
+        return "suite_timeout" if self.label == "suite" else "command_timeout"
+
     def fields(self) -> dict[str, object]:
         return {
             "project": self.project,

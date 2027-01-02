@@ -843,13 +843,12 @@ def timed_out(engine: Engine, cycle, exc: actor.CommandTimeout) -> Envelope:
     it was. No invocation is written: it would carry a target outcome nobody observed."""
     fresh = engine.ledger.cycle(cycle["id"]) or cycle
     fields = {**exc.fields(), "phase": fresh["phase"]}
-    reason = "suite_timeout"
-    engine.ledger.event(engine.run["id"], cycle["id"], reason, json.dumps(fields))
+    engine.ledger.event(engine.run["id"], cycle["id"], exc.reason, json.dumps(fields))
     return Envelope(
         ok=False,
         error=exc.message,
         run=engine.run_state(fresh),
-        result={"reason": reason, **fields},
+        result={"reason": exc.reason, **fields},
         next_action=NextAction(
             TIMEOUT_VERBS[fields["phase"]],
             "The command hung and was stopped. The cause may be the code (an infinite loop"
