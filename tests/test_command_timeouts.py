@@ -597,3 +597,36 @@ def test_a_hung_parallel_baseline_refuses_run_start_with_the_reason(repo, monkey
         out.get("next_action"),
         len(ledger.all("SELECT id FROM run")),
     ) == (False, "suite_timeout", "backend", "suite", 1800, None, 0)
+
+
+def test_a_hung_artifact_check_at_run_start_ends_the_run_refused(repo, monkeypatch):
+    toml = repo / "tdd.toml"
+    toml.write_text(
+        toml.read_text() + "\n[artifact.spec]\n"
+        'path        = "backend/spec.json"\n'
+        'produced_by = "backend"\n'
+        'check       = "true art-check"\n'
+    )
+    git(repo, "commit", "-q", "-am", "config: an artifact")
+    _hang_when(monkeypatch, lambda c: "art-check" in c)
+    first = _start(repo, STANDARD)
+    # The retry hangs on the same check, so it is the same refusal, not run_already_active.
+    retry = _cli(repo, "run", "start", "--plan", "tasks/plan.md")
+    ledger = Ledger(gitutil.repo_identity(repo))
+    runs = [
+        (row["id"], row["outcome"]) for row in ledger.all("SELECT id, outcome FROM run ORDER BY id")
+    ]
+
+    assert (
+        first.get("result", {}).get("reason"),
+        first.get("result", {}).get("label"),
+        retry.get("result", {}).get("reason"),
+        runs,
+        [json.loads(d) for d in ledger.event_details(1, "command_timeout")],
+    ) == (
+        "command_timeout",
+        "artifact",
+        "command_timeout",
+        [(1, "refused"), (2, "refused")],
+        [{"project": None, "label": "artifact", "command": "true art-check", "timeout_s": 1800}],
+    )
