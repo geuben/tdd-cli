@@ -580,3 +580,20 @@ def test_a_hung_baseline_refuses_run_start(repo, monkeypatch):
         out.get("next_action"),
         len(ledger.all("SELECT id FROM run")),
     ) == (False, "suite_timeout", "backend", "suite", 1800, None, 0)
+
+
+def test_a_hung_parallel_baseline_refuses_run_start_with_the_reason(repo, monkeypatch):
+    _hang_when(monkeypatch, lambda c: "--json-report" in c)
+    out = _start(repo, STANDARD, "--baseline-jobs", "2")
+    r = out.get("result", {})
+    ledger = Ledger(gitutil.repo_identity(repo))
+
+    assert (
+        out.get("ok"),
+        r.get("reason"),
+        r.get("project"),
+        r.get("label"),
+        r.get("timeout_s"),
+        out.get("next_action"),
+        len(ledger.all("SELECT id FROM run")),
+    ) == (False, "suite_timeout", "backend", "suite", 1800, None, 0)
