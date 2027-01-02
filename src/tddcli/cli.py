@@ -933,6 +933,9 @@ def _probe_projects(
             proj_name = futures[future]
             try:
                 name, verdict, collection, run_s, collect_s, elapsed_s = future.result()
+            except actor.CommandTimeout:
+                # Unwrapped, so `main` refuses with its reason, as for the serial path.
+                raise
             except Exception as exc:
                 raise RuntimeError(f"{proj_name}: baseline probe failed: {exc}") from exc
             probes[name] = (verdict, collection)
