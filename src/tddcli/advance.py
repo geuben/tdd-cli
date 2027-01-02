@@ -775,6 +775,16 @@ HANDLERS = {
 }
 
 
+#: What each phase replies when its command hangs: the verb it gives for a failed run.
+#: SENSITIVITY_REQUIRED runs no command in `advance`, so it has no row.
+TIMEOUT_VERBS = {
+    AWAITING_TEST: Verb.WRITE_TEST,
+    AWAITING_PIN: Verb.WRITE_TEST,
+    AWAITING_IMPL: Verb.WRITE_IMPLEMENTATION,
+    AWAITING_REFACTOR: Verb.FIX_REGRESSION,
+}
+
+
 def _check_config_drift(engine: Engine, cycle) -> None:
     """The registry is a reviewed file, not ledger state — so pin it and watch it.
 
@@ -841,7 +851,7 @@ def timed_out(engine: Engine, cycle, exc: actor.CommandTimeout) -> Envelope:
         run=engine.run_state(fresh),
         result={"reason": reason, **fields},
         next_action=NextAction(
-            Verb.WRITE_TEST,
+            TIMEOUT_VERBS[fields["phase"]],
             "The command hung and was stopped. The cause may be the code (an infinite loop"
             " or a deadlock in a test or in the implementation) or the environment (a hung"
             " worker, a queue). Fix the code and `tdd advance`, or run `tdd advance --retry`"
