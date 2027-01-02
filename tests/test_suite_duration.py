@@ -212,3 +212,27 @@ def test_an_exec_run_records_its_longest_script_under_the_default_suite(tmp_path
     adapter.run()
 
     assert adapter.suite_command_ms == {None: 3500}
+
+
+VITEST_OVERRIDE_TOML = """\
+[project.frontend]
+root            = "frontend"
+adapter         = "vitest"
+test_paths      = ["**/*.test.ts"]
+test_command    = "npx vitest run"
+lease           = "frontend-db"
+
+[[project.frontend.override]]
+pattern         = "e2e/"
+test_command    = "npx vitest run --config e2e.config.ts"
+collect_command = "npx vitest list --config e2e.config.ts"
+"""
+
+
+def test_a_vitest_run_records_each_suite_s_longest_command(tmp_path, monkeypatch):
+    adapter = _adapter(tmp_path, VITEST_OVERRIDE_TOML, "frontend")
+    _timed_suites(monkeypatch, [40.0, 41.0])
+
+    adapter.run()
+
+    assert adapter.suite_command_ms == {None: 40000, "e2e/": 41000}
