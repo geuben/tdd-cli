@@ -194,9 +194,7 @@ def test_two_sources_claim_and_cache_the_same_worktree_independently(tmp_path, l
     )
 
 
-def test_a_source_reads_the_longest_command_of_each_suite_its_runs_recorded(
-    tmp_path, ledger_home
-):
+def test_a_source_reads_the_longest_command_of_each_suite_its_runs_recorded(tmp_path, ledger_home):
     repo = tmp_path / "somerepo"
     a = Ledger(repo, source="a")
     b = Ledger(repo, source="b")
