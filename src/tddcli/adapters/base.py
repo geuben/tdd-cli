@@ -154,6 +154,9 @@ class Adapter:
         self.worktree = worktree
         self.root = worktree / project.root
         self.last_suite_ms = 0
+        # Each suite's command time, under its override's pattern (None: the default
+        # suite), so doctor can judge it by the timeout that bounds it (#354).
+        self.suite_command_ms: dict[str | None, int] = {}
 
     def qualify(self, raw_id: str) -> str:
         """Namespace a runner-native id with its project (R9.12)."""
@@ -214,6 +217,7 @@ class Adapter:
                 label="suite",
             )
             self.last_suite_ms = int((time.monotonic() - started) * 1000)
+            self.suite_command_ms[override.pattern if override else None] = self.last_suite_ms
             return result
 
         lease_name = (override.lease if override else None) or getattr(self.project, "lease", None)
