@@ -217,7 +217,11 @@ class Adapter:
                 label="suite",
             )
             self.last_suite_ms = int((time.monotonic() - started) * 1000)
-            self.suite_command_ms[override.pattern if override else None] = self.last_suite_ms
+            # The longest, not the last: an exec run runs one command per script.
+            suite = override.pattern if override else None
+            self.suite_command_ms[suite] = max(
+                self.suite_command_ms.get(suite, 0), self.last_suite_ms
+            )
             return result
 
         lease_name = (override.lease if override else None) or getattr(self.project, "lease", None)
