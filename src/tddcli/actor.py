@@ -69,7 +69,13 @@ class LocalActor:
                 env=self._env(env),
             )
         return self._run_timed(
-            list(argv), shlex.join(argv), shell=False, cwd=cwd, env=env, timeout=timeout, input=input
+            list(argv),
+            shlex.join(argv),
+            shell=False,
+            cwd=cwd,
+            env=env,
+            timeout=timeout,
+            input=input,
         )
 
     def run_shell(

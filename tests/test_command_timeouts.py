@@ -70,7 +70,7 @@ def test_a_descendant_that_left_the_group_cannot_hold_a_timeout_open(tmp_path):
     # The background Python leaves the group, as a Gradle daemon does, and keeps the
     # inherited stdout pipe open. `setsid(1)` is not on macOS, so use Python's.
     command = (
-        f"{PY} -c \"import os, time; os.setsid(); "
+        f'{PY} -c "import os, time; os.setsid(); '
         f"open({str(escaped)!r}, 'w').write(str(os.getpid())); time.sleep(30)\" & sleep 30"
     )
     raised = False
