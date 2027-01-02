@@ -653,19 +653,32 @@ def cmd_doctor(args) -> Envelope:
                 project=name,
             )
 
-        if project.timeout is not None:
-            max_ms = ledger.max_suite_duration_ms(name)
-            if max_ms is not None and project.timeout * 1000 < max_ms:
-                check(
-                    "timeout exceeds known baseline",
-                    False,
-                    f"timeout = {project.timeout} s but the longest recorded full-suite"
-                    f" run for this project took {max_ms / 1000:.1f} s — raise timeout"
-                    f" or the suite will be killed before it finishes",
-                    project=name,
-                )
-            else:
-                check("timeout exceeds known baseline", True, project=name)
+        # Each suite command is bounded by its own timeout (#354): the default suite by
+        # the project's, an override by its own, else the project's. A suite that no
+        # configured timeout bounds, or whose override is gone, is not judged.
+        if project.timeout is not None or any(o.timeout is not None for o in project.overrides):
+            # Reversed, so the first override declared for a pattern wins, as in override_for.
+            owners = {o.pattern: o for o in reversed(project.overrides)}
+            over = []
+            for suite, ms in ledger.max_suite_command_ms(name):
+                if suite is None:
+                    limit = project.timeout
+                    if limit is not None and limit * 1000 < ms:
+                        over.append(
+                            f"timeout = {limit} s but the default suite's longest recorded"
+                            f" command took {ms / 1000:.1f} s — raise timeout or the default"
+                            f" suite will be killed before it finishes"
+                        )
+                elif suite in owners:
+                    o = owners[suite]
+                    limit = o.timeout if o.timeout is not None else project.timeout
+                    if limit is not None and limit * 1000 < ms:
+                        over.append(
+                            f"override `{suite}`: timeout = {limit} s but its longest recorded"
+                            f" command took {ms / 1000:.1f} s — raise its timeout or its"
+                            f" suite will be killed before it finishes"
+                        )
+            check("timeout exceeds known baseline", not over, "; ".join(over), project=name)
 
         projects[name] = {"ok": all(c["ok"] for c in checks[before:])}
 

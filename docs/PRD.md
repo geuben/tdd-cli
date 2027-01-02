@@ -180,6 +180,19 @@ Why one of an invocation's failures failed (#105). One row per id in the invocat
 | `message` | the first line of the failure message |
 | `detail` | the failure text, clipped like `target_failure_excerpt` |
 
+### SuiteTime
+The longest command of each suite one invocation ran (#354), written with the invocation.
+
+| Field | Notes |
+|---|---|
+| `id`, `invocation_id` | |
+| `suite` | NULL for the default suite, which includes every exec script; else the override's `pattern` |
+| `duration_ms` | the longest `_run_suite` command of that suite, timed inside the leases |
+
+`tdd doctor`'s "timeout exceeds known baseline" check compares each suite's longest command with
+the timeout that bounds it: the override's `timeout`, else the project's. Invocations recorded
+before #354 carry no rows and are not judged.
+
 ### Annotation
 Free-form agent judgement, keyed, plus arbitrary keys the plan declares for itself (R7.5).
 

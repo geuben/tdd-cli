@@ -165,6 +165,11 @@ def test_impl_attempts_count_every_row_in_a_cycle_recorded_before_target_first_g
     ledger = Ledger(gitutil.repo_identity(repo))
     # Reshape into the old form: two attempts, each a single whole-suite row.
     ledger._write(
+        "DELETE FROM suite_time WHERE invocation_id IN (SELECT id FROM invocation"
+        " WHERE phase_at = 'AWAITING_IMPL' AND others_observed = 1)",
+        (),
+    )
+    ledger._write(
         "DELETE FROM invocation WHERE phase_at = 'AWAITING_IMPL' AND others_observed = 1", ()
     )
     ledger._write("UPDATE invocation SET others_observed = 1 WHERE phase_at = 'AWAITING_IMPL'", ())

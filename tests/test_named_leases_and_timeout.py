@@ -487,6 +487,29 @@ def _insert_invocation(ledger, project: str, duration_ms: int, target_test=None)
     ledger.db.execute("PRAGMA foreign_keys=ON")
 
 
+def _record_suites(ledger, project: str, suite_ms: list) -> None:
+    """Record a fake full-suite invocation with its suites' longest commands, bypassing FK checks."""
+    ledger.db.execute("PRAGMA foreign_keys=OFF")
+    ledger.record_invocation(
+        1,
+        None,
+        phase_at="CLOSE_SWEEP",
+        project=project,
+        adapter="pytest",
+        target_test=None,
+        target_outcome=None,
+        target_failure="",
+        total_passed=1,
+        total_failed=0,
+        other_failures=[],
+        duration_ms=sum(ms for _, ms in suite_ms),
+        tree_hash=None,
+        suite_ms=suite_ms,
+    )
+    ledger.db.commit()
+    ledger.db.execute("PRAGMA foreign_keys=ON")
+
+
 def test_max_suite_duration_returns_max_from_invocations(tmp_path, ledger_home):
     from tddcli.ledger import Ledger
 
@@ -524,6 +547,55 @@ timeout    = 60
 """
 
 
+SUITES_TOML = """
+[project.a]
+root       = "backend"
+adapter    = "pytest"
+test_paths = ["tests/"]
+timeout    = 60
+
+[[project.a.override]]
+pattern      = "tests/contract/"
+test_command = "pytest tests/contract"
+
+[project.b]
+root       = "backend"
+adapter    = "pytest"
+test_paths = ["tests/"]
+timeout    = 60
+
+[[project.b.override]]
+pattern      = "tests/contract/"
+test_command = "pytest tests/contract"
+timeout      = 30
+
+[project.c]
+root       = "backend"
+adapter    = "pytest"
+test_paths = ["tests/"]
+
+[[project.c.override]]
+pattern      = "tests/contract/"
+test_command = "pytest tests/contract"
+timeout      = 30
+
+[project.d]
+root       = "backend"
+adapter    = "pytest"
+test_paths = ["tests/"]
+timeout    = 60
+"""
+
+DEFAULT_OVER = (
+    "timeout = 60 s but the default suite's longest recorded command took 90.0 s"
+    " — raise timeout or the default suite will be killed before it finishes"
+)
+CONTRACT_OVER = (
+    "override `tests/contract/`: timeout = 30 s but its longest recorded command took"
+    " 40.0 s — raise its timeout or its suite will be killed before it finishes"
+)
+
+
 def test_doctor_timeout_check_fails_when_baseline_exceeds_it(repo, ledger_home):
     """When a known run exceeded the configured timeout, doctor fails the check."""
     import subprocess
@@ -547,7 +619,7 @@ def test_doctor_timeout_check_fails_when_baseline_exceeds_it(repo, ledger_home):
 
     # Insert a full-suite invocation that took 90 s (exceeds 60 s)
     ledger = Ledger(repo)
-    _insert_invocation(ledger, "backend", 90000)
+    _record_suites(ledger, "backend", [(None, 90000)])
 
     out = run_cli(repo, "doctor")
     timeout_checks = [
@@ -625,3 +697,122 @@ def test_doctor_passes_timeout_check_with_no_history(repo, ledger_home):
     ]
     # No prior invocations → check is present but passes
     assert all(c["ok"] is True for c in timeout_checks)
+
+
+def test_doctor_judges_each_suite_s_longest_command_by_the_timeout_that_bounds_it(
+    repo, ledger_home, monkeypatch
+):
+    from conftest import git, run_cli
+    from tddcli.adapters.base import GateResult
+    from tddcli.adapters.pytest_adapter import PytestAdapter
+    from tddcli.ledger import Ledger
+
+    # Collection is not under test, and costs ~3 s per project.
+    monkeypatch.setattr(PytestAdapter, "collectable", lambda self: GateResult(ok=True))
+    monkeypatch.setattr(PytestAdapter, "override_isolation", lambda self: GateResult(ok=True))
+    (repo / "tdd.toml").write_text(SUITES_TOML)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "four timed projects")
+    ledger = Ledger(repo)
+    _record_suites(ledger, "a", [(None, 40000), ("tests/contract/", 40000)])
+    _record_suites(ledger, "b", [(None, 90000), ("tests/contract/", 40000)])
+    _record_suites(ledger, "c", [(None, 5000), ("tests/contract/", 40000)])
+    _record_suites(ledger, "d", [(None, 90000), ("tests/old/", 120000)])
+
+    out = run_cli(repo, "doctor", "--all")
+
+    found = {
+        c["project"]: (c["ok"], c["detail"])
+        for c in out["result"]["checks"]
+        if c["check"] == "timeout exceeds known baseline"
+    }
+    assert found == {
+        "a": (True, ""),
+        "b": (False, f"{DEFAULT_OVER}; {CONTRACT_OVER}"),
+        "c": (False, CONTRACT_OVER),
+        "d": (False, DEFAULT_OVER),
+    }
+
+
+EDGES_TOML = """
+[project.e]
+root       = "backend"
+adapter    = "pytest"
+test_paths = ["tests/"]
+timeout    = 60
+
+[[project.e.override]]
+pattern      = "tests/contract/"
+test_command = "pytest tests/contract"
+
+[project.f]
+root       = "backend"
+adapter    = "pytest"
+test_paths = ["tests/"]
+
+[[project.f.override]]
+pattern      = "tests/contract/"
+test_command = "pytest tests/contract"
+timeout      = 30
+
+[[project.f.override]]
+pattern      = "tests/slow/"
+test_command = "pytest tests/slow"
+
+[project.g]
+root       = "backend"
+adapter    = "pytest"
+test_paths = ["tests/"]
+timeout    = 60
+
+[[project.g.override]]
+pattern      = "tests/contract/"
+test_command = "pytest tests/contract"
+timeout      = 30
+
+[[project.g.override]]
+pattern      = "tests/contract/"
+test_command = "pytest tests/contract --slow"
+timeout      = 90
+"""
+
+
+def test_doctor_s_timeout_check_at_its_edges(repo, ledger_home, monkeypatch):
+    """A command that takes exactly its timeout fits; an untimed override inherits the
+    project's timeout, or is not judged when there is none; and of two overrides with one
+    pattern, the first declared bounds the suite, as in `override_for`."""
+    from conftest import git, run_cli
+    from tddcli.adapters.base import GateResult
+    from tddcli.adapters.pytest_adapter import PytestAdapter
+    from tddcli.ledger import Ledger
+
+    monkeypatch.setattr(PytestAdapter, "collectable", lambda self: GateResult(ok=True))
+    monkeypatch.setattr(PytestAdapter, "override_isolation", lambda self: GateResult(ok=True))
+    (repo / "tdd.toml").write_text(EDGES_TOML)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "three edge projects")
+    ledger = Ledger(repo)
+    _record_suites(ledger, "e", [(None, 60000), ("tests/contract/", 61000)])
+    _record_suites(ledger, "f", [("tests/contract/", 30000), ("tests/slow/", 99000)])
+    _record_suites(ledger, "g", [(None, 1000), ("tests/contract/", 45000)])
+
+    out = run_cli(repo, "doctor", "--all")
+
+    found = {
+        c["project"]: (c["ok"], c["detail"])
+        for c in out["result"]["checks"]
+        if c["check"] == "timeout exceeds known baseline"
+    }
+    assert found == {
+        "e": (
+            False,
+            "override `tests/contract/`: timeout = 60 s but its longest recorded command took"
+            " 61.0 s — raise its timeout or its suite will be killed before it finishes",
+        ),
+        "f": (True, ""),
+        "g": (
+            False,
+            "override `tests/contract/`: timeout = 30 s but its longest recorded command took"
+            " 45.0 s — raise its timeout or its suite will be killed before it finishes",
+        ),
+    }

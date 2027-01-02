@@ -192,3 +192,36 @@ def test_two_sources_claim_and_cache_the_same_worktree_independently(tmp_path, l
         True,
         None,
     )
+
+
+def test_a_source_reads_the_longest_command_of_each_suite_its_runs_recorded(tmp_path, ledger_home):
+    repo = tmp_path / "somerepo"
+    a = Ledger(repo, source="a")
+    b = Ledger(repo, source="b")
+
+    def record(ledger, run_id, project, target, suite_ms):
+        ledger.record_invocation(
+            run_id,
+            None,
+            phase_at="CLOSE_SWEEP",
+            project=project,
+            adapter="pytest",
+            target_test=target,
+            target_outcome=None,
+            target_failure="",
+            total_passed=1,
+            total_failed=0,
+            other_failures=[],
+            duration_ms=sum(ms for _, ms in suite_ms),
+            tree_hash=None,
+            suite_ms=suite_ms,
+        )
+
+    mine = _start(a, _contract(a), str(tmp_path / "wt-a"))
+    theirs = _start(b, _contract(b), str(tmp_path / "wt-b"))
+    record(a, mine, "app", None, [(None, 40000), ("tests/contract/", 41000)])
+    record(a, mine, "app", "app::tests/test_x.py::test_y", [(None, 45000)])
+    record(a, mine, "web", None, [(None, 99000)])
+    record(b, theirs, "app", None, [(None, 99000), ("tests/contract/", 99000)])
+
+    assert a.max_suite_command_ms("app") == [(None, 45000), ("tests/contract/", 41000)]

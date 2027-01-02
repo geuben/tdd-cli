@@ -274,6 +274,7 @@ class Engine:
                 retried=bool(retried),
                 tree_hash=tree,
                 failures=_failure_rows(verdict, other),
+                suite_ms=list(adapter.suite_command_ms.items()),
             )
             if verdict.error:
                 self.ledger.event(self.run["id"], cycle_row["id"], "tooling_defect", verdict.error)
@@ -480,6 +481,7 @@ class Engine:
                 duration_ms=verdict.duration_ms,
                 tree_hash=self.tree_hash([name]),
                 failures=_failure_rows(verdict, verdict.failed),
+                suite_ms=list(adapter.suite_command_ms.items()),
             )
         return SweepOutcome(
             failures=failures, gates=gates, unbaselined=unbaselined, unobserved=unobserved
