@@ -686,6 +686,8 @@ projects concurrently:
 Each probe is independent — one adapter instance per project — so concurrency does not affect
 which projects are probed, the refusal checks, or the baseline rows written. A `baseline_captured`
 heartbeat is still emitted per project as each probe completes.
+`--reuse-baselines` works the same with either: a project the cache holds is reused, and only
+the others are probed in the pool.
 
 The default is `--baseline-jobs 1` (serial). Raise it deliberately:
 

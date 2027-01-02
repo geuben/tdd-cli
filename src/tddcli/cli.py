@@ -855,60 +855,61 @@ def _probe_projects(
     """
     probes = {}
     reused = set()
+    caching = reuse_baselines and cfg is not None and config_sha is not None
+    tree_hashes: dict[str, str] = {}
+    done = 0
 
-    if jobs <= 1:
-        for done, (name, project) in enumerate(projects.items(), start=1):
-            adapter = adapters.build(project, worktree)
-            if reuse_baselines and cfg is not None and config_sha is not None:
-                roots = cfg.upstream_producer_roots(name)
-                tree_hash = gitutil.tree_hash(worktree, roots)
-                cached = ledger.cached_baseline(
-                    name, tree_hash, config_sha, max_age_s=reuse_max_age
-                )
-                if cached is not None:
-                    verdict = adapters.base.Verdict(
-                        project=name, adapter=adapter.name, failed=json.loads(cached["failing"])
-                    )
-                    collection = adapters.base.Collection(
-                        tests=set(json.loads(cached["tests"])),
-                        failed_files=json.loads(cached["failed_files"]),
-                    )
-                    probes[name] = (verdict, collection)
-                    reused.add(name)
-                    heartbeat(
-                        event="baseline_reused",
-                        project=name,
-                        test_count=len(collection.tests),
-                        tree_hash=tree_hash[:8],
-                    )
-                    on_progress(done, name)
-                    continue
-            started = time.monotonic()
-            verdict = adapter.run(None)
-            ran = time.monotonic()
-            collection = adapter.collect()
-            elapsed = time.monotonic() - started
-            probes[name] = (verdict, collection)
-            _baseline_captured(
+    # The ledger connection is main-thread-only (R9.5f): the cache is read and written
+    # here, on either path, and only the misses reach the pool.
+    def _progress(name):
+        nonlocal done
+        done += 1
+        on_progress(done, name)
+
+    def _reuse(name, project) -> bool:
+        if not caching:
+            return False
+        tree_hashes[name] = gitutil.tree_hash(worktree, cfg.upstream_producer_roots(name))
+        cached = ledger.cached_baseline(
+            name, tree_hashes[name], config_sha, max_age_s=reuse_max_age
+        )
+        if cached is None:
+            return False
+        verdict = adapters.base.Verdict(
+            project=name,
+            adapter=adapters.build(project, worktree).name,
+            failed=json.loads(cached["failing"]),
+        )
+        collection = adapters.base.Collection(
+            tests=set(json.loads(cached["tests"])),
+            failed_files=json.loads(cached["failed_files"]),
+        )
+        probes[name] = (verdict, collection)
+        reused.add(name)
+        heartbeat(
+            event="baseline_reused",
+            project=name,
+            test_count=len(collection.tests),
+            tree_hash=tree_hashes[name][:8],
+        )
+        _progress(name)
+        return True
+
+    def _keep(name, verdict, collection, *, run_s, collect_s, elapsed_s):
+        probes[name] = (verdict, collection)
+        _baseline_captured(name, collection, elapsed_s=elapsed_s, run_s=run_s, collect_s=collect_s)
+        if caching and not verdict.error:
+            ledger.cache_baseline(
                 name,
-                collection,
-                elapsed_s=round(elapsed, 2),
-                run_s=round(ran - started, 2),
-                collect_s=round(elapsed - (ran - started), 2),
+                tree_hashes[name],
+                config_sha,
+                failing=sorted(verdict.failed),
+                tests=sorted(collection.tests),
+                failed_files=collection.failed_files,
             )
-            if reuse_baselines and cfg is not None and config_sha is not None and not verdict.error:
-                ledger.cache_baseline(
-                    name,
-                    tree_hash,
-                    config_sha,
-                    failing=sorted(verdict.failed),
-                    tests=sorted(collection.tests),
-                    failed_files=collection.failed_files,
-                )
-            on_progress(done, name)
-        return probes, reused
+        _progress(name)
 
-    def _worker(name, project):
+    def _probe(name, project):
         adapter = adapters.build(project, worktree)
         started = time.monotonic()
         verdict = adapter.run(None)
@@ -924,21 +925,26 @@ def _probe_projects(
             round(elapsed, 2),
         )
 
+    if jobs <= 1:
+        for name, project in projects.items():
+            if _reuse(name, project):
+                continue
+            name, verdict, collection, run_s, collect_s, elapsed_s = _probe(name, project)
+            _keep(name, verdict, collection, run_s=run_s, collect_s=collect_s, elapsed_s=elapsed_s)
+        return probes, reused
+
+    misses = {name: project for name, project in projects.items() if not _reuse(name, project)}
     futures = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        for name, project in projects.items():
-            futures[pool.submit(_worker, name, project)] = name
-        for done, future in enumerate(concurrent.futures.as_completed(futures), start=1):
+        for name, project in misses.items():
+            futures[pool.submit(_probe, name, project)] = name
+        for future in concurrent.futures.as_completed(futures):
             proj_name = futures[future]
             try:
                 name, verdict, collection, run_s, collect_s, elapsed_s = future.result()
             except Exception as exc:
                 raise RuntimeError(f"{proj_name}: baseline probe failed: {exc}") from exc
-            probes[name] = (verdict, collection)
-            _baseline_captured(
-                name, collection, elapsed_s=elapsed_s, run_s=run_s, collect_s=collect_s
-            )
-            on_progress(done, name)
+            _keep(name, verdict, collection, run_s=run_s, collect_s=collect_s, elapsed_s=elapsed_s)
     return probes, reused
 
 

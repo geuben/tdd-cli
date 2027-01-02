@@ -802,7 +802,7 @@ For the passed-on-arrival case, which occurred in 4 of 8 executed cycles in the 
   later failure set to subtract their baseline from. The scoping is recorded as a
   `baseline_scoped` integrity event listing the skipped projects. Pass `--baseline-all` to probe
   every project and suppress the event.
-- **R9.5e** `run start` probes reachable projects serially by default (`--baseline-jobs 1`).
+- **R9.5f** `run start` probes reachable projects serially by default (`--baseline-jobs 1`).
   Pass `--baseline-jobs N` (N ≥ 2) to probe up to N projects concurrently on a bounded
   `ThreadPoolExecutor`. Each probe is independent — one adapter instance, one `Verdict`, one
   `Collection` — so the schedule does not affect which projects are probed, the refusal checks
@@ -813,6 +813,8 @@ For the passed-on-arrival case, which occurred in 4 of 8 executed cycles in the 
   released so the caller may retry. `--baseline-jobs 0` is refused before probing. Suites that
   contend for global resources (e.g. xctest simulators, fixed ports) may need `--baseline-jobs 1`;
   suites that declare a `lease` name serialize automatically even inside the pool.
+  `--reuse-baselines` (R9.5e) holds on either path: the cache is read and written on the main
+  thread, and only the projects it misses go to the pool (issue #361).
 - **R9.5d** When a close sweep reaches a project with no baseline row (because an edit fell
   outside the predicted reachable set, pulling an un-baselined consumer into the sweep), the
   engine probes that project at `run.start_sha` using a temporary worktree. If the probe
