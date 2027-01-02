@@ -469,3 +469,39 @@ def test_a_timeout_replies_the_phases_own_verb(repo, tmp_path, monkeypatch):
         "AWAITING_IMPL": "write_implementation",
         "AWAITING_REFACTOR": "fix_regression",
     }
+
+
+def test_a_hung_gate_replies_command_timeout(repo, monkeypatch):
+    toml = repo / "tdd.toml"
+    toml.write_text(toml.read_text().replace("lint       = []", 'lint       = ["echo lint-gate"]'))
+    git(repo, "commit", "-q", "-am", "config: a lint gate")
+    start = _start(repo, REFACTOR)  # gates do not run at `run start`
+    _hang_when(monkeypatch, lambda c: "lint-gate" in c)
+    out = _cli(repo, "advance")
+    r = out.get("result", {})
+    verb = (out.get("next_action") or {}).get("verb")
+    ledger = Ledger(gitutil.repo_identity(repo))
+    run_id = start["run"]["id"]
+
+    # `_gate` passes no timeout, so the wrapper reports run_command's default.
+    assert (
+        r.get("reason"),
+        r.get("label"),
+        r.get("project"),
+        verb,
+        [json.loads(d) for d in ledger.event_details(run_id, "command_timeout")],
+    ) == (
+        "command_timeout",
+        "gate",
+        "backend",
+        "fix_regression",
+        [
+            {
+                "project": "backend",
+                "label": "gate",
+                "command": "echo lint-gate",
+                "timeout_s": 1800,
+                "phase": "AWAITING_REFACTOR",
+            }
+        ],
+    )
